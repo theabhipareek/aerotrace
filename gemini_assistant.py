@@ -59,7 +59,8 @@ def call_gemini(
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": 0.3,
-            "maxOutputTokens": 900,
+            "maxOutputTokens": 1500,
+            "thinkingConfig": {"thinkingLevel": "low"},
         },
     }
     data = json.dumps(payload).encode("utf-8")
