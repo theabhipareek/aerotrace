@@ -7,6 +7,8 @@ category classification, and health advisories.
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
@@ -24,6 +26,9 @@ class PollutantSpec:
 
 
 # Official CPCB NAQI breakpoints: (B_LO, B_HI, I_LO, I_HI)
+# CPCB's published table leaves the Severe band open-ended (e.g. PM2.5 "250+").
+# The Severe upper bounds below come from the Breakpoints sheet of CPCB's calculator:
+# https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xls
 POLLUTANTS: Dict[str, PollutantSpec] = {
     "PM2.5": PollutantSpec(
         symbol="PM2.5",
@@ -36,7 +41,7 @@ POLLUTANTS: Dict[str, PollutantSpec] = {
             (61.0, 90.0, 101, 200),
             (91.0, 120.0, 201, 300),
             (121.0, 250.0, 301, 400),
-            (251.0, 500.0, 401, 500),
+            (251.0, 380.0, 401, 500),
         ],
     ),
     "PM10": PollutantSpec(
@@ -50,7 +55,7 @@ POLLUTANTS: Dict[str, PollutantSpec] = {
             (101.0, 250.0, 101, 200),
             (251.0, 350.0, 201, 300),
             (351.0, 430.0, 301, 400),
-            (431.0, 600.0, 401, 500),
+            (431.0, 510.0, 401, 500),
         ],
     ),
     "NO2": PollutantSpec(
@@ -64,7 +69,7 @@ POLLUTANTS: Dict[str, PollutantSpec] = {
             (81.0, 180.0, 101, 200),
             (181.0, 280.0, 201, 300),
             (281.0, 400.0, 301, 400),
-            (401.0, 800.0, 401, 500),
+            (401.0, 520.0, 401, 500),
         ],
     ),
     "SO2": PollutantSpec(
@@ -78,7 +83,7 @@ POLLUTANTS: Dict[str, PollutantSpec] = {
             (81.0, 380.0, 101, 200),
             (381.0, 800.0, 201, 300),
             (801.0, 1600.0, 301, 400),
-            (1601.0, 2000.0, 401, 500),
+            (1601.0, 2620.0, 401, 500),
         ],
     ),
     "CO": PollutantSpec(
@@ -134,7 +139,7 @@ POLLUTANTS: Dict[str, PollutantSpec] = {
             (1.1, 2.0, 101, 200),
             (2.1, 3.0, 201, 300),
             (3.1, 3.5, 301, 400),
-            (3.6, 5.0, 401, 500),
+            (3.6, 4.0, 401, 500),
         ],
     ),
 }
@@ -193,7 +198,8 @@ class SubIndexResult:
     b_hi: float
     i_lo: int
     i_hi: int
-    sub_index: float
+    sub_index: float  # rounded to 2 decimals for display
+    rounded_index: int  # rounded once, from the exact value
     category: str
     color: str
 
@@ -211,10 +217,20 @@ class AQIResult:
     health_advisory: Optional[str]
 
 
+def round_index(value: float) -> int:
+    """Round an index half-up to the nearest integer."""
+    # The inner round() stops float noise from turning an exact 350.5 into 350
+    return math.floor(round(value, 6) + 0.5)
+
+
 def get_category(aqi_value: float) -> Tuple[str, str, str]:
-    """Return (category_name, hex_color, health_advisory) for an AQI value."""
+    """Return (category_name, hex_color, health_advisory) for an AQI value.
+
+    CPCB categories are integer ranges, so the rounded index decides the category.
+    """
+    rounded = round_index(aqi_value)
     for upper, name, color, advisory in CATEGORIES:
-        if aqi_value <= upper:
+        if rounded <= upper:
             return name, color, advisory
     _, name, color, advisory = CATEGORIES[-1]
     return name, color, advisory
@@ -232,20 +248,23 @@ def compute_sub_index(pollutant: str, concentration: float) -> SubIndexResult:
 
     for idx, (b_lo, b_hi, i_lo, i_hi) in enumerate(bps):
         if concentration <= b_hi:
-            # Handle fractional values falling in the discrete gap (prev_b_hi, b_lo)
-            eff_b_lo = bps[idx - 1][1] if (idx > 0 and concentration < b_lo) else b_lo
-            eff_i_lo = bps[idx - 1][3] if (idx > 0 and concentration < b_lo) else i_lo
-            value = ((i_hi - eff_i_lo) / (b_hi - eff_b_lo)) * (concentration - eff_b_lo) + eff_i_lo
+            if idx > 0 and concentration < b_lo:
+                # Gap between two published bands: join the end of the previous band
+                # to the start of this one, so the index never falls as pollution rises.
+                _, prev_b_hi, _, prev_i_hi = bps[idx - 1]
+                b_lo, b_hi, i_lo, i_hi = prev_b_hi, b_lo, prev_i_hi, i_lo
+            value = ((i_hi - i_lo) / (b_hi - b_lo)) * (concentration - b_lo) + i_lo
             cat_name, color, _ = get_category(value)
             return SubIndexResult(
                 pollutant=pollutant,
                 concentration=concentration,
                 unit=spec.unit,
-                b_lo=eff_b_lo,
+                b_lo=b_lo,
                 b_hi=b_hi,
-                i_lo=eff_i_lo,
+                i_lo=i_lo,
                 i_hi=i_hi,
                 sub_index=round(value, 2),
+                rounded_index=round_index(value),
                 category=cat_name,
                 color=color,
             )
@@ -262,6 +281,7 @@ def compute_sub_index(pollutant: str, concentration: float) -> SubIndexResult:
         i_lo=i_lo,
         i_hi=i_hi,
         sub_index=500.0,
+        rounded_index=500,
         category=cat_name,
         color=color,
     )
@@ -303,14 +323,15 @@ def compute_aqi(concentrations: Dict[str, float]) -> AQIResult:
     sub_results = {p: compute_sub_index(p, c) for p, c in cleaned.items()}
     dom = max(sub_results, key=lambda k: sub_results[k].sub_index)
     overall = sub_results[dom].sub_index
-    cat_name, color, advisory = get_category(overall)
+    rounded = sub_results[dom].rounded_index
+    cat_name, color, advisory = get_category(rounded)
 
     return AQIResult(
         valid=True,
         error=None,
         sub_indices=sub_results,
         overall_aqi=overall,
-        rounded_aqi=round(overall),
+        rounded_aqi=rounded,
         category=cat_name,
         color=color,
         dominant_pollutant=dom,
@@ -318,7 +339,36 @@ def compute_aqi(concentrations: Dict[str, float]) -> AQIResult:
     )
 
 
-# US-EPA AQI breakpoints (2024 PM2.5 update) in native EPA units
+# Delhi and the National Capital Region districts, where CAQM's GRAP applies
+DELHI_NCR_PLACES = (
+    "delhi", "ncr", "faridabad", "gurugram", "gurgaon", "nuh", "rohtak", "sonipat",
+    "sonepat", "rewari", "jhajjar", "bahadurgarh", "panipat", "palwal", "bhiwani",
+    "charkhi dadri", "mahendragarh", "jind", "karnal", "meerut", "ghaziabad", "noida",
+    "gautam buddha nagar", "gautam buddh nagar", "bulandshahr", "baghpat", "bagpat",
+    "hapur", "shamli", "muzaffarnagar", "alwar", "bharatpur",
+)
+
+
+def grap_stage(aqi_value: float, city: Optional[str]) -> Optional[str]:
+    """Return the GRAP stage whose AQI band matches, or None outside Delhi-NCR or below 201."""
+    name = (city or "").lower()
+    if not any(re.search(rf"\b{place}\b", name) for place in DELHI_NCR_PLACES):
+        return None
+    aqi = round_index(aqi_value)
+    if aqi > 450:
+        return "IV"
+    if aqi > 400:
+        return "III"
+    if aqi > 300:
+        return "II"
+    if aqi > 200:
+        return "I"
+    return None
+
+
+# US-EPA AQI breakpoints (2024 PM2.5 update) in native EPA units.
+# NO2 and SO2 are left out: EPA rates them on 1-hour values, and CPCB inputs are
+# 24-hour averages. 8-hour O3 stops at 300: EPA needs 1-hour O3 above 0.200 ppm.
 US_EPA_BREAKPOINTS: Dict[str, List[Breakpoint]] = {
     "PM2.5": [
         (0.0, 9.0, 0, 50),
@@ -344,22 +394,6 @@ US_EPA_BREAKPOINTS: Dict[str, List[Breakpoint]] = {
         (15.5, 30.4, 201, 300),
         (30.5, 50.4, 301, 500),
     ],
-    "NO2": [
-        (0.0, 53.0, 0, 50),
-        (54.0, 100.0, 51, 100),
-        (101.0, 360.0, 101, 150),
-        (361.0, 649.0, 151, 200),
-        (650.0, 1249.0, 201, 300),
-        (1250.0, 2049.0, 301, 500),
-    ],
-    "SO2": [
-        (0.0, 35.0, 0, 50),
-        (36.0, 75.0, 51, 100),
-        (76.0, 185.0, 101, 150),
-        (186.0, 304.0, 151, 200),
-        (305.0, 604.0, 201, 300),
-        (605.0, 1004.0, 301, 500),
-    ],
     "O3": [
         (0.000, 0.054, 0, 50),
         (0.055, 0.070, 51, 100),
@@ -368,6 +402,9 @@ US_EPA_BREAKPOINTS: Dict[str, List[Breakpoint]] = {
         (0.106, 0.200, 201, 300),
     ],
 }
+
+# Decimal places EPA truncates each concentration to before the table lookup
+US_EPA_DECIMALS: Dict[str, int] = {"PM2.5": 1, "PM10": 0, "CO": 1, "O3": 3}
 
 US_EPA_CATEGORIES: List[Tuple[int, str, str]] = [
     (50, "Good", "#00E400"),
@@ -383,52 +420,57 @@ def _to_us_epa_unit(pollutant: str, cpcb_value: float) -> float:
     """Convert CPCB units (ug/m3, or mg/m3 for CO) to US-EPA units at 25 C, 1 atm."""
     if pollutant == "CO":
         return cpcb_value / 1.145
-    if pollutant == "NO2":
-        return cpcb_value / 1.88
-    if pollutant == "SO2":
-        return cpcb_value / 2.62
     if pollutant == "O3":
         return cpcb_value / 1960.0
     return cpcb_value
 
 
 def _us_epa_category(aqi_val: float) -> Tuple[str, str]:
+    rounded = round_index(aqi_val)
     for upper, name, color in US_EPA_CATEGORIES:
-        if aqi_val <= upper:
+        if rounded <= upper:
             return name, color
     _, name, color = US_EPA_CATEGORIES[-1]
     return name, color
 
 
 def compute_us_epa_aqi(concentrations: Dict[str, float]) -> Dict[str, object]:
-    """Compute US-EPA AQI from CPCB-unit concentrations for side-by-side comparison."""
+    """Compute US-EPA AQI from CPCB-unit concentrations for side-by-side comparison.
+
+    "excluded" lists supplied pollutants that cannot be rated from CPCB averages.
+    """
     sub_scores: Dict[str, float] = {}
+    excluded: List[str] = []
     for p, val in concentrations.items():
-        if val is None or val < 0 or p not in US_EPA_BREAKPOINTS:
+        if val is None or val < 0:
             continue
-        conv = _to_us_epa_unit(p, float(val))
+        if p not in US_EPA_BREAKPOINTS:
+            excluded.append(p)
+            continue
+        scale = 10 ** US_EPA_DECIMALS[p]
+        # The inner round() stops float noise from truncating e.g. 35.5 to 35.4
+        conv = math.floor(round(_to_us_epa_unit(p, float(val)) * scale, 6)) / scale
         bps = US_EPA_BREAKPOINTS[p]
-        score = 500.0
-        for idx, (b_lo, b_hi, i_lo, i_hi) in enumerate(bps):
+        score = float(bps[-1][3])
+        for b_lo, b_hi, i_lo, i_hi in bps:
             if conv <= b_hi:
-                eff_lo = bps[idx - 1][1] if (idx > 0 and conv < b_lo) else b_lo
-                eff_i_lo = bps[idx - 1][3] if (idx > 0 and conv < b_lo) else i_lo
-                score = ((i_hi - eff_i_lo) / (b_hi - eff_lo)) * (conv - eff_lo) + eff_i_lo
+                score = ((i_hi - i_lo) / (b_hi - b_lo)) * (conv - b_lo) + i_lo
                 break
-        sub_scores[p] = round(score, 2)
+        sub_scores[p] = score
 
     if not sub_scores:
-        return {"valid": False}
+        return {"valid": False, "excluded": excluded}
 
     dom = max(sub_scores, key=sub_scores.get)
     overall = sub_scores[dom]
     cat_name, color = _us_epa_category(overall)
     return {
         "valid": True,
-        "overall_aqi": overall,
-        "rounded_aqi": round(overall),
+        "overall_aqi": round(overall, 2),
+        "rounded_aqi": round_index(overall),
         "category": cat_name,
         "color": color,
         "dominant_pollutant": dom,
-        "sub_indices": sub_scores,
+        "sub_indices": {p: round(s, 2) for p, s in sub_scores.items()},
+        "excluded": excluded,
     }

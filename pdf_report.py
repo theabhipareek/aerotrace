@@ -113,7 +113,12 @@ def build_pdf_report(
         story.append(
             Paragraph(
                 f"<b>US-EPA AQI Comparison:</b> {epa_data['rounded_aqi']} ({_escape(str(epa_data['category']))}) "
-                f"| Dominant: {_escape(str(epa_data['dominant_pollutant']))}",
+                f"| Dominant: {_escape(str(epa_data['dominant_pollutant']))}"
+                + (
+                    f" | Not compared: {_escape(', '.join(epa_data['excluded']))}"
+                    if epa_data.get("excluded")
+                    else ""
+                ),
                 body_style,
             )
         )

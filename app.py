@@ -10,7 +10,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from aqi_engine import AQIResult, CATEGORIES, POLLUTANTS, compute_aqi, compute_us_epa_aqi
+from aqi_engine import AQIResult, CATEGORIES, POLLUTANTS, compute_aqi, compute_us_epa_aqi, grap_stage
 from gemini_assistant import answer_station_question, generate_diagnostic_report
 from pdf_report import build_pdf_report
 
@@ -195,10 +195,22 @@ MITIGATION_SUGGESTIONS: Dict[str, str] = {
     "Good": "Maintain routine ambient monitoring and promote sustainable urban mobility.",
     "Satisfactory": "Encourage public transit and monitor sensitive-group advisories during peak traffic.",
     "Moderate": "Restrict open waste burning, enforce construction dust suppression, and promote carpooling.",
-    "Poor": "Activate GRAP Stage I-II measures: mechanized road sweeping, water sprinkling, and DG-set curbs.",
-    "Very Poor": "Activate GRAP Stage III measures: halt non-essential construction, increase public transit frequency, and issue school outdoor advisories.",
-    "Severe": "Activate GRAP Stage IV emergency measures: restrict heavy diesel vehicles, consider remote work advisories, and minimize outdoor exertion.",
+    "Poor": "Step up road sweeping and water sprinkling, curb diesel generator use, and stop open burning.",
+    "Very Poor": "Tighten dust and diesel generator controls, increase public transit frequency, and limit prolonged outdoor exertion.",
+    "Severe": "Pause non-essential construction, restrict high-emission vehicles, and avoid outdoor exertion.",
 }
+
+
+def mitigation_text(result: AQIResult, city: Optional[str]) -> str:
+    """Return category advice, plus the matching GRAP stage for Delhi-NCR locations."""
+    text = MITIGATION_SUGGESTIONS.get(result.category or "", "")
+    stage = grap_stage(result.rounded_aqi or 0, city)
+    if stage:
+        text += (
+            f" This AQI falls in the GRAP Stage {stage} band. CAQM invokes stages on Delhi's "
+            "average AQI, not a single station; see caqm.nic.in for current measures."
+        )
+    return text
 
 
 def _scale_bar_html(aqi_value: float) -> str:
@@ -239,13 +251,23 @@ def render_ai_section(
             help="Held only in your current browser session memory. Never saved to disk.",
         )
 
+        # Drop AI text written for earlier inputs, so it cannot reach this station's PDF
+        ai_inputs = (
+            case_type, station, city,
+            tuple((p, sub.concentration) for p, sub in result.sub_indices.items()),
+        )
+        if st.session_state.get("ai_inputs") != ai_inputs:
+            st.session_state["ai_inputs"] = ai_inputs
+            st.session_state.pop("ai_report", None)
+            st.session_state.pop("ai_answer", None)
+
         c_diag, c_qa = st.columns(2, gap="medium")
         with c_diag:
             if st.button(
                 "Generate Diagnostic Report",
                 type="primary",
                 disabled=not api_key.strip(),
-                use_container_width=True,
+                width="stretch",
             ):
                 with st.spinner("Generating report..."):
                     try:
@@ -267,7 +289,7 @@ def render_ai_section(
             if st.button(
                 "Ask AeroTrace AI",
                 disabled=not (api_key.strip() and user_q.strip()),
-                use_container_width=True,
+                width="stretch",
             ):
                 with st.spinner("Generating answer..."):
                     try:
@@ -301,7 +323,7 @@ def render_calculator_tab() -> None:
         compare_epa = st.checkbox("Compare US-EPA AQI", value=False)
     with top_c4:
         st.write("")
-        if st.button("Clear All", use_container_width=True):
+        if st.button("Clear All", width="stretch"):
             for symbol in CORE_POLLUTANTS:
                 st.session_state[f"inp_{preset_name}_{symbol}"] = None
             st.rerun()
@@ -428,7 +450,7 @@ def render_calculator_tab() -> None:
             .mark_rule(color="#101828", strokeDash=[5, 4], strokeWidth=1.5)
             .encode(y="aqi:Q")
         )
-        st.altair_chart(bar_chart + rule, use_container_width=True)
+        st.altair_chart(bar_chart + rule, width="stretch")
 
     with out_right:
         if epa_data and epa_data.get("valid"):
@@ -436,13 +458,19 @@ def render_calculator_tab() -> None:
             e1.metric("CPCB NAQI", f"{result.rounded_aqi}", result.category)
             e2.metric("US-EPA AQI", f"{epa_data['rounded_aqi']}", str(epa_data["category"]))
             e3.metric("US-EPA Dominant", str(epa_data["dominant_pollutant"]))
-            st.caption("US-EPA uses 2024 PM2.5 breakpoints and 1-hr NO2/SO2 conversions at 25 C, 1 atm.")
+            epa_note = "US-EPA uses 2024 PM2.5 breakpoints; CO and O3 are converted at 25 C, 1 atm."
+            if epa_data["excluded"]:
+                epa_note += (
+                    f" Not compared: {', '.join(epa_data['excluded'])}"
+                    " (US-EPA rates NO2 and SO2 on 1-hour values, not 24-hour averages)."
+                )
+            st.caption(epa_note)
 
         st.info(f"**Health Advisory:** {result.health_advisory}")
-        st.caption(f"**Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category, '')}")
+        st.caption(f"**Mitigation Context:** {mitigation_text(result, city_name)}")
         st.dataframe(
             df_res.drop(columns=["Color"]),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -468,7 +496,7 @@ def render_calculator_tab() -> None:
         obs_time=obs_time,
         station_name=station_name,
         city_name=city_name,
-        mitigation_text=MITIGATION_SUGGESTIONS.get(result.category, ""),
+        mitigation_text=mitigation_text(result, city_name),
         epa_data=epa_data,
         ai_report=ai_report,
     )
@@ -485,7 +513,7 @@ def render_calculator_tab() -> None:
             data=pdf_bytes,
             file_name=f"aerotrace_report_{slug}.pdf",
             mime="application/pdf",
-            use_container_width=True,
+            width="stretch",
         )
     with dl2:
         csv_rows = df_res.drop(columns=["Color"]).copy()
@@ -501,7 +529,7 @@ def render_calculator_tab() -> None:
             data=csv_rows.to_csv(index=False).encode("utf-8"),
             file_name=f"aerotrace_readings_{slug}.csv",
             mime="text/csv",
-            use_container_width=True,
+            width="stretch",
         )
 
 
@@ -564,7 +592,7 @@ def render_batch_tab() -> None:
         record["Valid_AQI"] = res.valid
         record["Overall_AQI"] = res.overall_aqi
         record["Rounded_AQI"] = res.rounded_aqi
-        record["Category"] = res.category if res.valid else "Invalid (<3 pollutants or missing PM)"
+        record["Category"] = res.category if res.valid else f"Invalid: {res.error}"
         record["Dominant_Pollutant"] = res.dominant_pollutant
         out_records.append(record)
 
@@ -600,9 +628,9 @@ def render_batch_tab() -> None:
             .encode(x="Category:N", y="Count:Q", color="Category:N", tooltip=["Category", "Count"])
             .properties(height=240, title="AQI Category Distribution")
         )
-        st.altair_chart(chart, use_container_width=True)
+        st.altair_chart(chart, width="stretch")
 
-    st.dataframe(df_out, use_container_width=True, hide_index=True)
+    st.dataframe(df_out, width="stretch", hide_index=True)
     st.download_button(
         "Download Processed Results (CSV)",
         data=df_out.to_csv(index=False).encode("utf-8"),
@@ -623,8 +651,7 @@ def render_reference_tab() -> None:
     )
 
     bp_rows = []
-    for sym in CORE_POLLUTANTS:
-        spec = POLLUTANTS[sym]
+    for sym, spec in POLLUTANTS.items():
         bp_rows.append(
             {
                 "Pollutant": f"{sym} ({spec.name})",
@@ -635,17 +662,17 @@ def render_reference_tab() -> None:
                 "Moderate (101-200)": f"{spec.breakpoints[2][0]:g}-{spec.breakpoints[2][1]:g}",
                 "Poor (201-300)": f"{spec.breakpoints[3][0]:g}-{spec.breakpoints[3][1]:g}",
                 "Very Poor (301-400)": f"{spec.breakpoints[4][0]:g}-{spec.breakpoints[4][1]:g}",
-                "Severe (401-500)": f"{spec.breakpoints[5][0]:g}+",
+                "Severe (401-500)": f"{spec.breakpoints[5][0]:g}-{spec.breakpoints[5][1]:g} (500 above)",
             }
         )
-    st.dataframe(pd.DataFrame(bp_rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(bp_rows), width="stretch", hide_index=True)
 
     st.markdown("##### Health Impact Categories")
     cat_rows = [
         {"Category": name, "AQI Range": f"{'0' if idx == 0 else CATEGORIES[idx - 1][0] + 1}-{upper}", "Health Impact": adv}
         for idx, (upper, name, _, adv) in enumerate(CATEGORIES)
     ]
-    st.dataframe(pd.DataFrame(cat_rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(cat_rows), width="stretch", hide_index=True)
 
 
 def main() -> None:

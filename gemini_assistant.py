@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from typing import Optional
 
-from aqi_engine import AQIResult, POLLUTANTS
+from aqi_engine import AQIResult, POLLUTANTS, grap_stage
 
 
 DEFAULT_MODEL = "gemini-3.8-flash"
@@ -29,6 +29,12 @@ def build_grounded_context(
         if (case_type == "Observed Station Data" and station_name and city_name)
         else "Case Type: Hypothetical Scenario"
     )
+    stage = grap_stage(result.rounded_aqi or 0, city_name)
+    grap_line = (
+        f"GRAP: this AQI falls in the Stage {stage} band (Delhi-NCR)."
+        if stage
+        else "GRAP: no stage applies. GRAP covers only Delhi-NCR; do not recommend GRAP stages."
+    )
     lines = [
         f"Case Type: {case_type}",
         header_line,
@@ -36,6 +42,7 @@ def build_grounded_context(
         f"Category: {result.category}",
         f"Dominant Pollutant: {result.dominant_pollutant}",
         f"Official Health Advisory: {result.health_advisory}",
+        grap_line,
         "",
         "Pollutants vs. CPCB Good/Satisfactory Thresholds:",
     ]
