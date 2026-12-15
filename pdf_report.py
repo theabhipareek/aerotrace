@@ -8,6 +8,8 @@ from datetime import date, datetime, time
 from typing import Dict, Optional
 
 import pandas as pd
+from reportlab.graphics.charts.barcharts import HorizontalBarChart
+from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -149,6 +151,30 @@ def build_pdf_report(
         )
     )
     story.append(tbl)
+
+    # Native ReportLab horizontal bar chart of sub-indices
+    if not df_res.empty:
+        story.append(Spacer(1, 5 * mm))
+        labels = [str(x) for x in df_res["Pollutant"].tolist()]
+        values = [float(x) for x in df_res["Sub-Index"].tolist()]
+        chart_height = max(110, 22 * len(labels) + 36)
+        drawing = Drawing(460, chart_height)
+        bc = HorizontalBarChart()
+        bc.x = 55
+        bc.y = 20
+        bc.width = 380
+        bc.height = chart_height - 35
+        bc.data = [values]
+        bc.categoryAxis.categoryNames = labels
+        bc.categoryAxis.labels.fontSize = 8
+        bc.valueAxis.valueMin = 0
+        bc.valueAxis.valueMax = max(500, int(max(values) + 20))
+        bc.valueAxis.valueStep = 100
+        bc.valueAxis.labels.fontSize = 8
+        bc.bars[0].fillColor = colors.HexColor("#155dfc")
+        bc.bars[0].strokeColor = colors.HexColor("#155dfc")
+        drawing.add(bc)
+        story.append(drawing)
 
     if ai_report and ai_report.strip():
         story.append(Paragraph("3. AI Diagnostic Analysis", h2_style))

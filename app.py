@@ -285,7 +285,7 @@ def render_ai_section(
 
 def render_calculator_tab() -> None:
     # 1. Top Section: Inputs
-    top_c1, top_c2, top_c3 = st.columns([0.42, 0.34, 0.24])
+    top_c1, top_c2, top_c3, top_c4 = st.columns([0.36, 0.32, 0.18, 0.14])
     with top_c1:
         preset_name = st.selectbox("Preset Scenario", list(PRESETS.keys()))
     with top_c2:
@@ -299,6 +299,12 @@ def render_calculator_tab() -> None:
     with top_c3:
         st.write("")
         compare_epa = st.checkbox("Compare US-EPA AQI", value=False)
+    with top_c4:
+        st.write("")
+        if st.button("Clear All", use_container_width=True):
+            for symbol in CORE_POLLUTANTS:
+                st.session_state[f"inp_{preset_name}_{symbol}"] = None
+            st.rerun()
 
     station_name: Optional[str] = None
     city_name: Optional[str] = None
@@ -573,6 +579,19 @@ def render_batch_tab() -> None:
     c4.metric("Top Dominant Pollutant", str(top_dom))
 
     if not valid_df.empty:
+        worst_idx = valid_df["Overall_AQI"].idxmax()
+        worst_row = valid_df.loc[worst_idx]
+        worst_parts = []
+        if "Station" in valid_df.columns and pd.notna(worst_row.get("Station")):
+            worst_parts.append(str(worst_row["Station"]))
+        if "Date" in valid_df.columns and pd.notna(worst_row.get("Date")):
+            worst_parts.append(str(worst_row["Date"]))
+        worst_label = " | ".join(worst_parts) if worst_parts else f"Row {int(worst_idx) + 1}"
+        st.warning(
+            f"**Worst Reading:** {worst_label} - AQI **{worst_row['Overall_AQI']:.2f}** "
+            f"({worst_row['Category']}, Dominant: **{worst_row['Dominant_Pollutant']}**)"
+        )
+
         cat_counts = valid_df["Category"].value_counts().reset_index()
         cat_counts.columns = ["Category", "Count"]
         chart = (
