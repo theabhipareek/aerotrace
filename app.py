@@ -216,21 +216,12 @@ def render_ai_section(result: AQIResult, station: str, city: str) -> None:
             "AQI numbers are computed deterministically above. Provide a Gemini API key "
             "to generate expected vs. observed diagnostics, control measures, and Q&A."
         )
-        k1, k2 = st.columns([0.65, 0.35])
-        with k1:
-            api_key = st.text_input(
-                "Gemini API Key",
-                type="password",
-                key="gemini_key",
-                help="Stored only in your current browser session memory.",
-            )
-        with k2:
-            model_name = st.selectbox(
-                "Model",
-                ["gemini-2.5-flash", "gemini-2.0-flash"],
-                index=0,
-                key="gemini_model",
-            )
+        api_key = st.text_input(
+            "Gemini API Key",
+            type="password",
+            key="gemini_key",
+            help="Stored only in your current browser session memory.",
+        )
 
         c_diag, c_qa = st.columns(2, gap="medium")
         with c_diag:
@@ -242,7 +233,7 @@ def render_ai_section(result: AQIResult, station: str, city: str) -> None:
             ):
                 with st.spinner("Analyzing CPCB readings..."):
                     try:
-                        report = generate_diagnostic_report(api_key, result, station, city, model=model_name)
+                        report = generate_diagnostic_report(api_key, result, station, city)
                         st.session_state["ai_report"] = report
                     except Exception as exc:
                         st.error(str(exc))
@@ -262,7 +253,7 @@ def render_ai_section(result: AQIResult, station: str, city: str) -> None:
             ):
                 with st.spinner("Generating answer..."):
                     try:
-                        ans = answer_station_question(api_key, user_q, result, station, city, model=model_name)
+                        ans = answer_station_question(api_key, user_q, result, station, city)
                         st.session_state["ai_answer"] = ans
                     except Exception as exc:
                         st.error(str(exc))

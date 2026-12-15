@@ -10,6 +10,8 @@ from typing import Optional
 from aqi_engine import AQIResult, POLLUTANTS
 
 
+DEFAULT_MODEL = "gemini-3.8-flash"
+
 # Upper bound of CPCB "Good" (0-50) and "Satisfactory" (51-100) bands for reference
 GOOD_LIMITS = {sym: spec.breakpoints[0][1] for sym, spec in POLLUTANTS.items()}
 SATISFACTORY_LIMITS = {sym: spec.breakpoints[1][1] for sym, spec in POLLUTANTS.items()}
@@ -44,7 +46,7 @@ def build_grounded_context(
 def call_gemini(
     api_key: str,
     prompt: str,
-    model: str = "gemini-2.5-flash",
+    model: str = DEFAULT_MODEL,
     timeout: int = 30,
 ) -> str:
     """Call Gemini generateContent REST API using a user-supplied API key."""
@@ -100,7 +102,7 @@ def generate_diagnostic_report(
     result: AQIResult,
     station_name: str,
     city_name: str,
-    model: str = "gemini-2.5-flash",
+    model: str = DEFAULT_MODEL,
 ) -> str:
     """Generate a structured diagnostic report grounded in computed AQI results."""
     context = build_grounded_context(result, station_name, city_name)
@@ -123,7 +125,7 @@ def answer_station_question(
     result: Optional[AQIResult],
     station_name: str,
     city_name: str,
-    model: str = "gemini-2.5-flash",
+    model: str = DEFAULT_MODEL,
 ) -> str:
     """Answer a user/student Q&A query grounded in the current CPCB NAQI state."""
     if not question.strip():
