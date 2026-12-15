@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Dict, Optional
 
 import altair as alt
@@ -302,8 +302,9 @@ def render_calculator_tab() -> None:
 
     station_name: Optional[str] = None
     city_name: Optional[str] = None
+    obs_time: Optional[time] = None
     if case_type == "Observed Station Data":
-        m1, m2, m3 = st.columns([0.38, 0.34, 0.28])
+        m1, m2, m3, m4 = st.columns([0.30, 0.28, 0.22, 0.20])
         with m1:
             station_name = st.text_input(
                 "Station Name",
@@ -316,6 +317,11 @@ def render_calculator_tab() -> None:
             )
         with m3:
             obs_date = st.date_input("Observation Date", value=date.today())
+        with m4:
+            obs_time = st.time_input(
+                "Observation Time",
+                value=datetime.now().time().replace(second=0, microsecond=0),
+            )
     else:
         obs_date = date.today()
 
@@ -374,8 +380,9 @@ def render_calculator_tab() -> None:
 
     with out_left:
         badge_bg, badge_fg = CATEGORY_BADGE_STYLES.get(result.category, ("#f4f5f8", "#101828"))
+        time_part = f" {obs_time.strftime('%H:%M')}" if obs_time else ""
         location_meta = (
-            f"<div>Station: <b>{station_name}, {city_name}</b></div><div>Date: <b>{obs_date}</b></div>"
+            f"<div>Station: <b>{station_name}, {city_name}</b></div><div>Observed: <b>{obs_date}{time_part}</b></div>"
             if (case_type == "Observed Station Data" and station_name and city_name)
             else f"<div>Scenario: <b>Hypothetical</b></div><div>Date: <b>{obs_date}</b></div>"
         )
@@ -452,6 +459,7 @@ def render_calculator_tab() -> None:
         df_res=df_res,
         case_type=case_type,
         obs_date=obs_date,
+        obs_time=obs_time,
         station_name=station_name,
         city_name=city_name,
         mitigation_text=MITIGATION_SUGGESTIONS.get(result.category, ""),
@@ -479,6 +487,8 @@ def render_calculator_tab() -> None:
         if case_type == "Observed Station Data" and station_name and city_name:
             csv_rows.insert(1, "Station", f"{station_name}, {city_name}")
         csv_rows["Date"] = str(obs_date)
+        if obs_time:
+            csv_rows["Time"] = obs_time.strftime("%H:%M")
         csv_rows["Source_Citation"] = f"Generated from AeroTrace at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         st.download_button(
             "Download Readings (CSV)",

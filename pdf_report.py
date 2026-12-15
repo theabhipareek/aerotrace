@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import re
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Dict, Optional
 
 import pandas as pd
@@ -30,6 +30,7 @@ def build_pdf_report(
     df_res: pd.DataFrame,
     case_type: str,
     obs_date: date,
+    obs_time: Optional[time] = None,
     station_name: Optional[str] = None,
     city_name: Optional[str] = None,
     mitigation_text: str = "",
@@ -86,7 +87,8 @@ def build_pdf_report(
     story.append(Paragraph("AeroTrace - CPCB NAQI Assessment Report", title_style))
 
     if case_type == "Observed Station Data" and station_name and city_name:
-        meta_line = f"Case: Observed Station Data | Station: {_escape(station_name)}, {_escape(city_name)} | Date: {obs_date}"
+        time_str = f" {obs_time.strftime('%H:%M')}" if obs_time else ""
+        meta_line = f"Case: Observed Station Data | Station: {_escape(station_name)}, {_escape(city_name)} | Observed: {obs_date}{time_str}"
     else:
         meta_line = f"Case: Hypothetical Scenario | Date: {obs_date}"
     story.append(Paragraph(meta_line, muted_style))
