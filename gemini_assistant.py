@@ -19,20 +19,25 @@ SATISFACTORY_LIMITS = {sym: spec.breakpoints[1][1] for sym, spec in POLLUTANTS.i
 
 def build_grounded_context(
     result: AQIResult,
-    station_name: str = "Station 01",
-    city_name: str = "Pune",
+    station_name: Optional[str] = None,
+    city_name: Optional[str] = None,
     case_type: str = "Observed Station Data",
 ) -> str:
     """Serialize deterministic CPCB NAQI results into a grounded prompt context."""
+    header_line = (
+        f"Station: {station_name} ({city_name})"
+        if (case_type == "Observed Station Data" and station_name and city_name)
+        else "Case Type: Hypothetical Scenario"
+    )
     lines = [
         f"Case Type: {case_type}",
-        f"Station: {station_name} ({city_name})",
+        header_line,
         f"Overall CPCB NAQI: {result.overall_aqi:.2f} (Rounded: {result.rounded_aqi})",
         f"Category: {result.category}",
         f"Dominant Pollutant: {result.dominant_pollutant}",
         f"Official Health Advisory: {result.health_advisory}",
         "",
-        "Observed Pollutants vs. CPCB Expected Good/Satisfactory Thresholds:",
+        "Pollutants vs. CPCB Good/Satisfactory Thresholds:",
     ]
     for sym, sub in result.sub_indices.items():
         good_hi = GOOD_LIMITS[sym]
@@ -61,7 +66,7 @@ def call_gemini(
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": 0.3,
-            "maxOutputTokens": 1500,
+            "maxOutputTokens": 1000,
             "thinkingConfig": {"thinkingLevel": "low"},
         },
     }
@@ -105,8 +110,8 @@ def call_gemini(
 def generate_diagnostic_report(
     api_key: str,
     result: AQIResult,
-    station_name: str,
-    city_name: str,
+    station_name: Optional[str] = None,
+    city_name: Optional[str] = None,
     case_type: str = "Observed Station Data",
     model: str = DEFAULT_MODEL,
 ) -> str:
@@ -114,19 +119,14 @@ def generate_diagnostic_report(
     context = build_grounded_context(result, station_name, city_name, case_type)
     prompt = f"""You are an Environmental Science and Chemical Engineering specialist.
 Write a concise, formal diagnostic report based ONLY on the verified CPCB NAQI data below.
-Do not recalculate or alter any numerical values. Use clear, precise technical wording and plain bullet points.
+Do not recalculate or alter any numerical values. Keep each section to 2-3 short bullet points.
 
 {context}
 
-Structure the report with these exact headings:
+Use these exact headings:
 ### 1. Expected vs. Observed Concentrations
-Compare each reported pollutant against CPCB Good and Satisfactory limits, noting which pollutants exceed safe thresholds and by what margin.
-
 ### 2. Primary Cause & Emission Sources
-Explain why the dominant pollutant ({result.dominant_pollutant}) drives the overall index and identify its likely urban, vehicular, construction, or industrial sources.
-
 ### 3. Recommended Control & Mitigation Measures
-Provide practical short-term interventions (CPCB GRAP / NCAP actions) and relevant engineering controls (e.g., dust suppression, exhaust after-treatment, wet scrubbers, electrostatic precipitators).
 """
     return call_gemini(api_key=api_key, prompt=prompt, model=model)
 
@@ -135,8 +135,8 @@ def answer_station_question(
     api_key: str,
     question: str,
     result: Optional[AQIResult],
-    station_name: str,
-    city_name: str,
+    station_name: Optional[str] = None,
+    city_name: Optional[str] = None,
     case_type: str = "Observed Station Data",
     model: str = DEFAULT_MODEL,
 ) -> str:

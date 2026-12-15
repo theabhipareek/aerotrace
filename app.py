@@ -12,6 +12,7 @@ import streamlit as st
 
 from aqi_engine import AQIResult, CATEGORIES, POLLUTANTS, compute_aqi, compute_us_epa_aqi
 from gemini_assistant import answer_station_question, generate_diagnostic_report
+from pdf_report import build_pdf_report
 
 st.set_page_config(
     page_title="AeroTrace",
@@ -27,9 +28,8 @@ CUSTOM_CSS = """
   display: none !important;
 }
 .block-container {
-  max-width: 1120px;
-  padding-top: 2rem;
-  padding-bottom: 3rem;
+  max-width: 1080px;
+  padding: 1.75rem 1.25rem 3rem;
 }
 .at-header {
   display: flex;
@@ -37,7 +37,7 @@ CUSTOM_CSS = """
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  padding-bottom: 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid #e6e8ee;
   margin-bottom: 18px;
 }
@@ -56,7 +56,7 @@ CUSTOM_CSS = """
   background: #ffffff;
   border: 1px solid #e6e8ee;
   border-radius: 14px;
-  padding: 20px 22px;
+  padding: 18px 20px;
   box-shadow: 0 2px 10px rgba(16, 24, 40, 0.04);
   margin-bottom: 14px;
 }
@@ -73,10 +73,10 @@ CUSTOM_CSS = """
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
 }
 .at-aqi-num {
-  font-size: 38px;
+  font-size: 36px;
   font-weight: 700;
   line-height: 1.1;
   color: #101828;
@@ -125,7 +125,7 @@ CUSTOM_CSS = """
 .at-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
+  gap: 14px;
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid #e6e8ee;
@@ -134,6 +134,24 @@ CUSTOM_CSS = """
 }
 .at-meta b {
   color: #101828;
+}
+@media (max-width: 768px) {
+  .block-container {
+    padding: 1rem 0.75rem 2.5rem;
+  }
+  .at-title {
+    font-size: 24px;
+  }
+  .at-aqi-num {
+    font-size: 30px;
+  }
+  .at-card {
+    padding: 14px 16px;
+  }
+  .at-meta {
+    gap: 8px 14px;
+    font-size: 12.5px;
+  }
 }
 </style>
 """
@@ -203,69 +221,12 @@ def _scale_bar_html(aqi_value: float) -> str:
     )
 
 
-def _build_markdown_report(
+def render_ai_section(
     result: AQIResult,
-    df_res: pd.DataFrame,
-    station_name: str,
-    city_name: str,
-    obs_date: date,
     case_type: str,
-    epa_data: Optional[Dict[str, object]] = None,
-    ai_report: Optional[str] = None,
-) -> str:
-    generated_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    lines = [
-        "# AeroTrace Air Quality Assessment Report",
-        "",
-        "## 1. Station & Case Details",
-        f"- **Case Type:** {case_type}",
-        f"- **Station:** {station_name}",
-        f"- **City / Location:** {city_name}",
-        f"- **Observation Date:** {obs_date}",
-        "",
-        "## 2. Overall CPCB NAQI Summary",
-        f"- **Overall AQI:** {result.overall_aqi:.2f} (~{result.rounded_aqi})",
-        f"- **Category:** {result.category}",
-        f"- **Dominant Pollutant:** {result.dominant_pollutant}",
-        f"- **Health Advisory:** {result.health_advisory}",
-        f"- **Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category or '', '')}",
-        "",
-    ]
-
-    if epa_data and epa_data.get("valid"):
-        lines.extend(
-            [
-                "## 3. US-EPA AQI Comparison",
-                f"- **US-EPA AQI:** {epa_data['rounded_aqi']} ({epa_data['category']})",
-                f"- **US-EPA Dominant Pollutant:** {epa_data['dominant_pollutant']}",
-                "",
-            ]
-        )
-
-    lines.append("## Pollutant Readings & Sub-Indices")
-    lines.append("| Pollutant | Concentration | Unit | B_LO - B_HI | I_LO - I_HI | Sub-Index | Category | Dominant |")
-    lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |")
-    for _, r in df_res.iterrows():
-        lines.append(
-            f"| {r['Pollutant']} | {r['Concentration']} | {r['Unit']} | "
-            f"{r['B_LO - B_HI']} | {r['I_LO - I_HI']} | {r['Sub-Index']} | {r['Category']} | {r['Dominant']} |"
-        )
-    lines.append("")
-
-    if ai_report:
-        lines.extend(["## AI Diagnostic Analysis", ai_report.strip(), ""])
-
-    lines.extend(
-        [
-            "---",
-            f"**Citation:** Generated at {generated_ts} from **AeroTrace** (CPCB NAQI Simulator) | "
-            f"Case: {case_type} | Station: {station_name}, {city_name} (Date: {obs_date}).",
-        ]
-    )
-    return "\n".join(lines)
-
-
-def render_ai_section(result: AQIResult, station: str, city: str, case_type: str) -> Optional[str]:
+    station: Optional[str],
+    city: Optional[str],
+) -> Optional[str]:
     with st.expander("AI Diagnostic Report & Q&A (Optional Gemini Key)", expanded=False):
         st.caption(
             "AQI values are computed deterministically above. Enter a Gemini API key "
@@ -323,66 +284,101 @@ def render_ai_section(result: AQIResult, station: str, city: str, case_type: str
 
 
 def render_calculator_tab() -> None:
-    col_left, col_right = st.columns([0.95, 1.35], gap="large")
-
-    with col_left:
-        st.markdown("#### Inputs")
+    # 1. Top Section: Inputs
+    top_c1, top_c2, top_c3 = st.columns([0.42, 0.34, 0.24])
+    with top_c1:
         preset_name = st.selectbox("Preset Scenario", list(PRESETS.keys()))
-        preset_vals = PRESETS[preset_name]
+    with top_c2:
+        default_case_idx = 0 if "Benchmark" in preset_name or "Pune" in preset_name else 1
+        case_type = st.radio(
+            "Case Type",
+            ["Observed Station Data", "Hypothetical Case"],
+            index=default_case_idx,
+            horizontal=True,
+        )
+    with top_c3:
+        st.write("")
+        compare_epa = st.checkbox("Compare US-EPA AQI", value=False)
 
-        default_case_idx = 0 if preset_name == "Custom Input" else 1
-        with st.expander("Station / Case Information", expanded=False):
-            case_type = st.radio(
-                "Case Type",
-                ["Observed Station Data", "Hypothetical Case"],
-                index=default_case_idx,
-                horizontal=True,
-            )
+    station_name: Optional[str] = None
+    city_name: Optional[str] = None
+    if case_type == "Observed Station Data":
+        m1, m2, m3 = st.columns([0.38, 0.34, 0.28])
+        with m1:
             station_name = st.text_input(
-                "Station / Case Name",
+                "Station Name",
                 value="Anand Vihar" if "Anand Vihar" in preset_name else "Station 01",
             )
+        with m2:
             city_name = st.text_input(
                 "City / Location",
                 value="Delhi" if "Delhi" in preset_name else "Pune",
             )
+        with m3:
             obs_date = st.date_input("Observation Date", value=date.today())
+    else:
+        obs_date = date.today()
 
-        compare_epa = st.checkbox("Compare with US-EPA AQI", value=False)
-        st.caption("Enter at least **3 pollutants**, including **PM2.5** or **PM10**. Clear a field to skip.")
+    preset_vals = PRESETS[preset_name]
+    st.caption("Enter at least **3 pollutants**, including **PM2.5** or **PM10**. Clear a field to skip.")
 
-        # Clean 2-column x 3-row grid for the 6 core pollutants
-        selected_concentrations: Dict[str, float] = {}
-        cols = st.columns(2, gap="small")
-        for idx, symbol in enumerate(CORE_POLLUTANTS):
-            spec = POLLUTANTS[symbol]
-            default_val = float(preset_vals[symbol]) if symbol in preset_vals else None
-            with cols[idx % 2]:
-                val = st.number_input(
-                    f"{spec.symbol} ({spec.unit}, {spec.averaging_period})",
-                    min_value=0.0,
-                    step=1.0 if spec.unit == "ug/m3" else 0.1,
-                    value=default_val,
-                    placeholder="Skip",
-                    key=f"inp_{preset_name}_{symbol}",
-                )
-                if val is not None:
-                    selected_concentrations[symbol] = float(val)
+    # 3-column x 2-row grid on desktop (stacks cleanly to 1 column on mobile)
+    selected_concentrations: Dict[str, float] = {}
+    cols = st.columns(3, gap="medium")
+    for idx, symbol in enumerate(CORE_POLLUTANTS):
+        spec = POLLUTANTS[symbol]
+        default_val = float(preset_vals[symbol]) if symbol in preset_vals else None
+        with cols[idx % 3]:
+            val = st.number_input(
+                f"{spec.symbol} ({spec.unit}, {spec.averaging_period})",
+                min_value=0.0,
+                step=1.0 if spec.unit == "ug/m3" else 0.1,
+                value=default_val,
+                placeholder="Skip",
+                key=f"inp_{preset_name}_{symbol}",
+            )
+            if val is not None:
+                selected_concentrations[symbol] = float(val)
 
     result = compute_aqi(selected_concentrations)
+    if not result.valid:
+        st.warning(result.error or "Invalid input.")
+        return
 
-    with col_right:
-        st.markdown("#### Results & Graphs")
-        if not result.valid:
-            st.warning(result.error or "Invalid input.")
-            return
+    assert result.overall_aqi is not None
+    assert result.category is not None
+    assert result.dominant_pollutant is not None
+    assert result.health_advisory is not None
 
-        assert result.overall_aqi is not None
-        assert result.category is not None
-        assert result.dominant_pollutant is not None
-        assert result.health_advisory is not None
+    st.divider()
 
+    # 2. Middle Section: Balanced 2-Column Output Grid
+    out_left, out_right = st.columns(2, gap="large")
+
+    rows = [
+        {
+            "Pollutant": sub.pollutant,
+            "Concentration": sub.concentration,
+            "Unit": sub.unit,
+            "B_LO - B_HI": f"{sub.b_lo:g} - {sub.b_hi:g}",
+            "I_LO - I_HI": f"{sub.i_lo} - {sub.i_hi}",
+            "Sub-Index": sub.sub_index,
+            "Category": sub.category,
+            "Color": sub.color,
+            "Dominant": "Yes" if p == result.dominant_pollutant else "",
+        }
+        for p, sub in result.sub_indices.items()
+    ]
+    df_res = pd.DataFrame(rows)
+    epa_data = compute_us_epa_aqi(selected_concentrations) if compare_epa else None
+
+    with out_left:
         badge_bg, badge_fg = CATEGORY_BADGE_STYLES.get(result.category, ("#f4f5f8", "#101828"))
+        location_meta = (
+            f"<div>Station: <b>{station_name}, {city_name}</b></div><div>Date: <b>{obs_date}</b></div>"
+            if (case_type == "Observed Station Data" and station_name and city_name)
+            else f"<div>Scenario: <b>Hypothetical</b></div><div>Date: <b>{obs_date}</b></div>"
+        )
         card_html = (
             '<div class="at-card">'
             f'<div class="at-eyebrow">Overall CPCB NAQI ({case_type})</div>'
@@ -393,39 +389,11 @@ def render_calculator_tab() -> None:
             f'{_scale_bar_html(result.overall_aqi)}'
             '<div class="at-meta">'
             f'<div>Dominant: <b>{result.dominant_pollutant}</b></div>'
-            f'<div>Station: <b>{station_name}, {city_name}</b></div>'
-            f'<div>Date: <b>{obs_date}</b></div>'
+            f'{location_meta}'
             '</div>'
             '</div>'
         )
         st.markdown(card_html, unsafe_allow_html=True)
-
-        epa_data = compute_us_epa_aqi(selected_concentrations) if compare_epa else None
-        if epa_data and epa_data.get("valid"):
-            e1, e2, e3 = st.columns(3)
-            e1.metric("CPCB NAQI", f"{result.rounded_aqi}", result.category)
-            e2.metric("US-EPA AQI", f"{epa_data['rounded_aqi']}", str(epa_data["category"]))
-            e3.metric("US-EPA Dominant", str(epa_data["dominant_pollutant"]))
-            st.caption("US-EPA uses 2024 PM2.5 breakpoints and 1-hr NO2/SO2 conversions at 25 C, 1 atm.")
-
-        st.info(f"**Health Advisory:** {result.health_advisory}")
-        st.caption(f"**Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category, '')}")
-
-        rows = [
-            {
-                "Pollutant": sub.pollutant,
-                "Concentration": sub.concentration,
-                "Unit": sub.unit,
-                "B_LO - B_HI": f"{sub.b_lo:g} - {sub.b_hi:g}",
-                "I_LO - I_HI": f"{sub.i_lo} - {sub.i_hi}",
-                "Sub-Index": sub.sub_index,
-                "Category": sub.category,
-                "Color": sub.color,
-                "Dominant": "Yes" if p == result.dominant_pollutant else "",
-            }
-            for p, sub in result.sub_indices.items()
-        ]
-        df_res = pd.DataFrame(rows)
 
         bar_chart = (
             alt.Chart(df_res)
@@ -440,7 +408,7 @@ def render_calculator_tab() -> None:
                 color=alt.Color("Color:N", scale=None, legend=None),
                 tooltip=["Pollutant", "Concentration", "Unit", "Sub-Index", "Category"],
             )
-            .properties(height=250, title="Sub-Index Breakdown")
+            .properties(height=260, title="Sub-Index Breakdown")
         )
         rule = (
             alt.Chart(pd.DataFrame({"aqi": [result.overall_aqi]}))
@@ -449,14 +417,23 @@ def render_calculator_tab() -> None:
         )
         st.altair_chart(bar_chart + rule, use_container_width=True)
 
+    with out_right:
+        if epa_data and epa_data.get("valid"):
+            e1, e2, e3 = st.columns(3)
+            e1.metric("CPCB NAQI", f"{result.rounded_aqi}", result.category)
+            e2.metric("US-EPA AQI", f"{epa_data['rounded_aqi']}", str(epa_data["category"]))
+            e3.metric("US-EPA Dominant", str(epa_data["dominant_pollutant"]))
+            st.caption("US-EPA uses 2024 PM2.5 breakpoints and 1-hr NO2/SO2 conversions at 25 C, 1 atm.")
+
+        st.info(f"**Health Advisory:** {result.health_advisory}")
+        st.caption(f"**Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category, '')}")
         st.dataframe(
             df_res.drop(columns=["Color"]),
             use_container_width=True,
             hide_index=True,
         )
 
-    # Full-width section below: Formula Trace, AI Report & Q&A, and Downloads with Citation
-    st.divider()
+    # 3. Bottom Section: Formula Trace, AI Report & Q&A, PDF & CSV Downloads
     with st.expander("Step-by-Step Mathematical Formula Trace"):
         st.latex(
             r"I_p = \left(\frac{I_{\text{HI}} - I_{\text{LO}}}{B_{\text{HI}} - B_{\text{LO}}}\right)\cdot(C_p - B_{\text{LO}}) + I_{\text{LO}}"
@@ -468,38 +445,43 @@ def render_calculator_tab() -> None:
                 f"$\\Rightarrow I_{{{p}}} = \\frac{{{sub.i_hi}-{sub.i_lo}}}{{{sub.b_hi:g}-{sub.b_lo:g}}}\\cdot({sub.concentration:g}-{sub.b_lo:g})+{sub.i_lo} = \\mathbf{{{sub.sub_index:.2f}}}$ ({sub.category})"
             )
 
-    ai_report = render_ai_section(result, station_name, city_name, case_type)
+    ai_report = render_ai_section(result, case_type, station_name, city_name)
 
-    st.markdown("#### Export Readings & Report")
-    full_report_md = _build_markdown_report(
+    pdf_bytes = build_pdf_report(
         result=result,
         df_res=df_res,
+        case_type=case_type,
+        obs_date=obs_date,
         station_name=station_name,
         city_name=city_name,
-        obs_date=obs_date,
-        case_type=case_type,
+        mitigation_text=MITIGATION_SUGGESTIONS.get(result.category, ""),
         epa_data=epa_data,
         ai_report=ai_report,
     )
-    slug = f"{station_name.replace(' ', '_').lower()}_{obs_date}"
+    slug = (
+        f"{station_name.replace(' ', '_').lower()}_{obs_date}"
+        if (case_type == "Observed Station Data" and station_name)
+        else f"hypothetical_{obs_date}"
+    )
 
-    dl1, dl2 = st.columns(2)
+    dl1, dl2 = st.columns(2, gap="medium")
     with dl1:
         st.download_button(
-            "Download Full Report (.md)",
-            data=full_report_md.encode("utf-8"),
-            file_name=f"aerotrace_report_{slug}.md",
-            mime="text/markdown",
+            "Download Full Report (PDF)",
+            data=pdf_bytes,
+            file_name=f"aerotrace_report_{slug}.pdf",
+            mime="application/pdf",
             use_container_width=True,
         )
     with dl2:
         csv_rows = df_res.drop(columns=["Color"]).copy()
         csv_rows.insert(0, "Case_Type", case_type)
-        csv_rows.insert(1, "Station", f"{station_name}, {city_name}")
-        csv_rows.insert(2, "Date", str(obs_date))
+        if case_type == "Observed Station Data" and station_name and city_name:
+            csv_rows.insert(1, "Station", f"{station_name}, {city_name}")
+        csv_rows["Date"] = str(obs_date)
         csv_rows["Source_Citation"] = f"Generated from AeroTrace at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         st.download_button(
-            "Download Readings (.csv)",
+            "Download Readings (CSV)",
             data=csv_rows.to_csv(index=False).encode("utf-8"),
             file_name=f"aerotrace_readings_{slug}.csv",
             mime="text/csv",
