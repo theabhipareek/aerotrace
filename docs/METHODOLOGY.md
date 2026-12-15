@@ -1,4 +1,4 @@
-# AeroTrace — Mathematical Methodology & Architecture
+# AeroTrace: Mathematical Methodology & Architecture
 
 ## 1. CPCB NAQI Piecewise Linear Interpolation
 

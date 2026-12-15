@@ -1,4 +1,4 @@
-"""Streamlit web application for CPCB National Air Quality Index (NAQI) analysis."""
+"""AeroTrace: Streamlit web application for CPCB National Air Quality Index (NAQI)."""
 
 from __future__ import annotations
 
@@ -14,20 +14,202 @@ from aqi_engine import AQIResult, CATEGORIES, POLLUTANTS, compute_aqi
 from gemini_assistant import answer_station_question, generate_diagnostic_report
 
 st.set_page_config(
-    page_title="AeroTrace — CPCB NAQI Computational Lab",
-    page_icon="🌬️",
+    page_title="AeroTrace",
     layout="wide",
+    initial_sidebar_state="collapsed",
 )
+
+CUSTOM_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+  --bg: #fcfcfd;
+  --surface: #ffffff;
+  --surface-2: #f4f5f8;
+  --border: #e6e8ee;
+  --border-strong: #d5d9e2;
+  --text: #101828;
+  --muted: #6a7282;
+  --ink: #1a1a1a;
+  --accent: #155dfc;
+  --accent-soft: #eaf1ff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 12px 32px -8px rgba(16, 24, 40, 0.08);
+  --sans: 'Inter Tight', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+
+/* Hide sidebar completely */
+[data-testid="stSidebar"], [data-testid="collapsedControl"] {
+  display: none !important;
+}
+
+/* Dot-grid canvas + soft top glow */
+.stApp {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(60% 380px at 50% 0%, rgba(48, 128, 255, 0.10), transparent 70%),
+    radial-gradient(circle at 1px 1px, #dde0e8 1px, transparent 0);
+  background-size: 100% 100%, 24px 24px;
+  color: var(--text);
+  font-family: var(--sans);
+}
+
+.block-container {
+  max-width: 1120px;
+  padding-top: 2rem;
+  padding-bottom: 4rem;
+}
+
+h1, h2, h3 {
+  font-family: var(--sans);
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+/* Floating topbar header */
+.at-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 8px 28px -10px rgba(16, 24, 40, 0.12);
+  margin-bottom: 24px;
+}
+.at-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.at-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  display: inline-block;
+}
+.at-sub {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Surface cards */
+.at-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow);
+  margin-bottom: 16px;
+}
+.at-eyebrow {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.at-aqi-val {
+  font-family: var(--mono);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+.at-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.at-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.at-meta-row b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Pill tabs */
+.stTabs [data-baseweb="tab-list"] {
+  gap: 6px;
+  background: var(--surface-2);
+  padding: 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  width: fit-content;
+  margin-bottom: 18px;
+}
+.stTabs [data-baseweb="tab"] {
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+}
+.stTabs [aria-selected="true"] {
+  background: var(--ink) !important;
+  color: #ffffff !important;
+}
+.stTabs [data-baseweb="tab-highlight"],
+.stTabs [data-baseweb="tab-border"] {
+  display: none;
+}
+
+/* Buttons & Inputs */
+.stButton > button, .stDownloadButton > button {
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+  font-size: 13.5px !important;
+  padding: 0.45rem 1.1rem !important;
+  border: 1px solid var(--border-strong) !important;
+}
+.stButton > button[kind="primary"] {
+  background-color: var(--ink) !important;
+  border-color: var(--ink) !important;
+  color: #ffffff !important;
+}
+div[data-baseweb="input"] > div, div[data-baseweb="select"] > div {
+  border-radius: 12px !important;
+  border-color: var(--border-strong) !important;
+}
+</style>
+"""
 
 PRESETS: Dict[str, Dict[str, float]] = {
     "Custom Input": {"PM2.5": 60.0, "PM10": 100.0, "NO2": 45.0, "CO": 1.0},
-    "Anand Vihar, Delhi (Lab Manual Benchmark)": {
+    "Anand Vihar, Delhi (Benchmark)": {
         "PM2.5": 110.0,
         "PM10": 280.0,
         "NO2": 95.0,
         "CO": 1.8,
     },
-    "MITAoE, Pune (Sample Satisfactory/Moderate Day)": {
+    "Pune Station (Sample)": {
         "PM2.5": 48.0,
         "PM10": 92.0,
         "NO2": 36.0,
@@ -45,30 +227,35 @@ PRESETS: Dict[str, Dict[str, float]] = {
     },
 }
 
+CATEGORY_BADGE_STYLES: Dict[str, tuple[str, str]] = {
+    "Good": ("#e7f8ee", "#067647"),
+    "Satisfactory": ("#eefbe6", "#2b6e12"),
+    "Moderate": ("#fff4dc", "#b54708"),
+    "Poor": ("#ffedd5", "#c2410c"),
+    "Very Poor": ("#fee9e7", "#d92d20"),
+    "Severe": ("#fde2e2", "#991b1b"),
+}
+
 MITIGATION_SUGGESTIONS: Dict[str, str] = {
     "Good": "Maintain routine ambient monitoring and promote sustainable urban mobility.",
     "Satisfactory": "Encourage public transit and monitor sensitive-group advisories during peak traffic.",
     "Moderate": "Restrict open waste burning, enforce construction dust suppression, and promote carpooling.",
     "Poor": "Activate GRAP Stage I-II measures: mechanized road sweeping, water sprinkling, and DG-set curbs.",
     "Very Poor": "Activate GRAP Stage III measures: halt non-essential construction, increase public transit frequency, and issue school outdoor advisories.",
-    "Severe": "Activate GRAP Stage IV emergency measures: restrict heavy diesel vehicles, consider odd-even/work-from-home advisories, and minimize outdoor exertion.",
+    "Severe": "Activate GRAP Stage IV emergency measures: restrict heavy diesel vehicles, consider odd-even or remote work advisories, and minimize outdoor exertion.",
 }
 
 
-def _text_color_for_bg(hex_color: str) -> str:
-    return "#111111" if hex_color.upper() in {"#E6B800", "#92D050", "#FFFF00"} else "#FFFFFF"
-
-
 def render_single_station_tab() -> None:
-    col_left, col_right = st.columns([1.05, 1.45], gap="large")
+    col_left, col_right = st.columns([1.0, 1.45], gap="large")
 
     with col_left:
-        st.subheader("1. Station & Pollutant Inputs")
-        preset_name = st.selectbox("Load Preset Scenario", list(PRESETS.keys()))
+        st.markdown("#### Station & Pollutant Inputs")
+        preset_name = st.selectbox("Preset Scenario", list(PRESETS.keys()))
         preset_vals = PRESETS[preset_name]
 
-        with st.expander("Station Metadata (Optional for Lab Report)", expanded=False):
-            station_name = st.text_input("Station Name", value="MITAOE / Custom Station")
+        with st.expander("Station Metadata (Optional)", expanded=False):
+            station_name = st.text_input("Station Name", value="Station 01")
             city_name = st.text_input("City / Location", value="Pune")
             obs_date = st.date_input("Observation Date", value=date.today())
 
@@ -103,7 +290,7 @@ def render_single_station_tab() -> None:
                 selected_concentrations[symbol] = float(val)
 
     with col_right:
-        st.subheader("2. Computational Results & Diagnostics")
+        st.markdown("#### Results & Diagnostics")
         result = compute_aqi(selected_concentrations)
         st.session_state["last_result"] = result
         st.session_state["last_station"] = station_name
@@ -119,29 +306,27 @@ def render_single_station_tab() -> None:
         assert result.dominant_pollutant is not None
         assert result.health_advisory is not None
 
-        fg = _text_color_for_bg(result.color)
+        badge_bg, badge_fg = CATEGORY_BADGE_STYLES.get(result.category, ("#f4f5f8", "#101828"))
         st.markdown(
             f"""
-            <div style="background-color:{result.color}; color:{fg}; padding:18px 22px; border-radius:10px; margin-bottom:16px;">
-                <div style="font-size:0.9rem; opacity:0.9; font-weight:600;">OVERALL CPCB NAQI</div>
-                <div style="font-size:2.3rem; font-weight:800; line-height:1.15;">
-                    {result.overall_aqi:.2f} <span style="font-size:1.15rem; font-weight:600;">(~{result.rounded_aqi}) — {result.category}</span>
+            <div class="at-card">
+                <div class="at-eyebrow">CPCB National Air Quality Index</div>
+                <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+                    <div class="at-aqi-val">{result.overall_aqi:.2f} <span style="font-size:18px; color:#6a7282; font-weight:500;">(~{result.rounded_aqi})</span></div>
+                    <span class="at-badge" style="background:{badge_bg}; color:{badge_fg};">{result.category}</span>
                 </div>
-                <div style="margin-top:6px; font-size:0.95rem;">
-                    <strong>Dominant Pollutant:</strong> {result.dominant_pollutant}
+                <div class="at-meta-row">
+                    <div>Dominant Pollutant: <b>{result.dominant_pollutant}</b></div>
+                    <div>Station: <b>{station_name}, {city_name}</b></div>
+                    <div>Date: <b>{obs_date}</b></div>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Final AQI", f"{result.rounded_aqi}", f"Exact: {result.overall_aqi:.2f}")
-        m2.metric("Category", result.category)
-        m3.metric("Dominant Pollutant", result.dominant_pollutant)
-
         st.info(f"**Health Advisory:** {result.health_advisory}")
-        st.caption(f"**Mitigation / GRAP Context:** {MITIGATION_SUGGESTIONS.get(result.category, '')}")
+        st.caption(f"**Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category, '')}")
 
         rows = []
         for p, sub in result.sub_indices.items():
@@ -162,18 +347,22 @@ def render_single_station_tab() -> None:
 
         bar_chart = (
             alt.Chart(df_res)
-            .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+            .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6)
             .encode(
                 x=alt.X("Pollutant:N", sort=None, title="Pollutant"),
-                y=alt.Y("Sub-Index:Q", scale=alt.Scale(domain=[0, max(500, result.overall_aqi + 20)]), title="Sub-Index (Ip)"),
+                y=alt.Y(
+                    "Sub-Index:Q",
+                    scale=alt.Scale(domain=[0, max(500, result.overall_aqi + 20)]),
+                    title="Sub-Index (Ip)",
+                ),
                 color=alt.Color("Color:N", scale=None, legend=None),
                 tooltip=["Pollutant", "Concentration", "Unit", "Sub-Index", "Category"],
             )
-            .properties(height=300, title="Sub-Index Comparison by Pollutant")
+            .properties(height=280, title="Sub-Index Breakdown")
         )
         rule = (
             alt.Chart(pd.DataFrame({"aqi": [result.overall_aqi]}))
-            .mark_rule(color="#222222", strokeDash=[6, 4], strokeWidth=2)
+            .mark_rule(color="#101828", strokeDash=[6, 4], strokeWidth=1.5)
             .encode(y="aqi:Q")
         )
         st.altair_chart(bar_chart + rule, use_container_width=True)
@@ -184,8 +373,10 @@ def render_single_station_tab() -> None:
             hide_index=True,
         )
 
-        with st.expander("Step-by-Step Mathematical Formula Trace (For Lab Verification)"):
-            st.latex(r"I_p = \left(\frac{I_{\text{HI}} - I_{\text{LO}}}{B_{\text{HI}} - B_{\text{LO}}}\right)\cdot(C_p - B_{\text{LO}}) + I_{\text{LO}}")
+        with st.expander("Step-by-Step Mathematical Formula Trace"):
+            st.latex(
+                r"I_p = \left(\frac{I_{\text{HI}} - I_{\text{LO}}}{B_{\text{HI}} - B_{\text{LO}}}\right)\cdot(C_p - B_{\text{LO}}) + I_{\text{LO}}"
+            )
             for p, sub in result.sub_indices.items():
                 st.markdown(
                     f"- **{p}** ($C_p = {sub.concentration:g}\\,\\text{{{sub.unit}}}$): "
@@ -197,7 +388,7 @@ def render_single_station_tab() -> None:
         st.download_button(
             "Download Observation Table (CSV)",
             data=csv_buf,
-            file_name=f"aqi_observation_{station_name.replace(' ', '_').lower()}_{obs_date}.csv",
+            file_name=f"aerotrace_{station_name.replace(' ', '_').lower()}_{obs_date}.csv",
             mime="text/csv",
         )
 
@@ -218,23 +409,23 @@ def _match_pollutant_col(col_name: str) -> Optional[str]:
 
 
 def render_batch_tab() -> None:
-    st.subheader("Batch CSV Analysis for Multi-Station / Time-Series Data")
+    st.markdown("#### Batch CSV Analysis")
     st.write(
         "Upload a CSV file containing pollutant columns (`PM2.5`, `PM10`, `NO2`, `SO2`, `CO`, `O3`, `NH3`, `Pb`). "
-        "Optional metadata columns such as `Station` or `Date` are preserved."
+        "Metadata columns such as `Station` or `Date` are preserved."
     )
 
     sample_df = pd.DataFrame(
         [
             {"Station": "Anand Vihar, Delhi", "Date": "2026-10-22", "PM2.5": 110, "PM10": 280, "NO2": 95, "CO": 1.8, "SO2": None, "O3": None},
-            {"Station": "MITAoE, Pune", "Date": "2026-10-22", "PM2.5": 48, "PM10": 92, "NO2": 36, "CO": 0.9, "SO2": 14, "O3": 42},
-            {"Station": "Shivajinagar, Pune", "Date": "2026-10-22", "PM2.5": 68, "PM10": 135, "NO2": 54, "CO": 1.2, "SO2": 18, "O3": 58},
+            {"Station": "Shivajinagar, Pune", "Date": "2026-10-22", "PM2.5": 48, "PM10": 92, "NO2": 36, "CO": 0.9, "SO2": 14, "O3": 42},
+            {"Station": "Karve Road, Pune", "Date": "2026-10-22", "PM2.5": 68, "PM10": 135, "NO2": 54, "CO": 1.2, "SO2": 18, "O3": 58},
         ]
     )
     st.download_button(
         "Download Sample CSV Template",
         data=sample_df.to_csv(index=False).encode("utf-8"),
-        file_name="cpcb_aqi_template.csv",
+        file_name="aerotrace_template.csv",
         mime="text/csv",
     )
 
@@ -281,7 +472,7 @@ def render_batch_tab() -> None:
         cat_counts.columns = ["Category", "Count"]
         chart = (
             alt.Chart(cat_counts)
-            .mark_bar()
+            .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6)
             .encode(x="Category:N", y="Count:Q", color="Category:N", tooltip=["Category", "Count"])
             .properties(height=250, title="AQI Category Distribution")
         )
@@ -291,21 +482,101 @@ def render_batch_tab() -> None:
     st.download_button(
         "Download Processed Results (CSV)",
         data=df_out.to_csv(index=False).encode("utf-8"),
-        file_name="cpcb_aqi_batch_results.csv",
+        file_name="aerotrace_batch_results.csv",
         mime="text/csv",
     )
 
 
+def render_ai_tab() -> None:
+    st.markdown("#### AI Diagnostics & Q&A")
+    st.caption(
+        "All AQI values are computed deterministically by CPCB piecewise linear interpolation. "
+        "Provide a Gemini API key below to generate grounded diagnostics, control measures, and Q&A."
+    )
+
+    with st.expander("Gemini API Settings (Session Only)", expanded=not bool(st.session_state.get("gemini_key"))):
+        k1, k2 = st.columns([0.65, 0.35])
+        with k1:
+            api_key = st.text_input(
+                "Gemini API Key",
+                type="password",
+                key="gemini_key",
+                help="Held only in your current browser session memory. Never saved to disk.",
+            )
+        with k2:
+            model_name = st.selectbox(
+                "Model",
+                ["gemini-2.5-flash", "gemini-2.0-flash"],
+                index=0,
+                key="gemini_model",
+            )
+
+    result: Optional[AQIResult] = st.session_state.get("last_result")
+    station = st.session_state.get("last_station", "Station 01")
+    city = st.session_state.get("last_city", "Pune")
+
+    if result is not None and result.valid:
+        st.success(
+            f"Active Context: {station} ({city}) | "
+            f"AQI {result.overall_aqi:.2f} ({result.category}) | Dominant: {result.dominant_pollutant}"
+        )
+    else:
+        st.warning("Calculate a valid station AQI in the Calculator tab first for station-specific diagnostics.")
+
+    col_diag, col_qa = st.columns([1.05, 0.95], gap="large")
+
+    with col_diag:
+        st.markdown("##### Diagnostic Report")
+        st.write("Generates expected vs. observed readings, likely sources, and control solutions.")
+        if st.button("Generate Diagnostic Report", type="primary", disabled=not (api_key.strip() and result and result.valid)):
+            with st.spinner("Analyzing CPCB readings..."):
+                try:
+                    report = generate_diagnostic_report(api_key, result, station, city, model=model_name)
+                    st.session_state["ai_report"] = report
+                except Exception as exc:
+                    st.error(str(exc))
+
+        if "ai_report" in st.session_state:
+            st.markdown(st.session_state["ai_report"])
+
+    with col_qa:
+        st.markdown("##### Interactive Q&A")
+        sample_q = st.selectbox(
+            "Sample Questions",
+            [
+                "Custom question...",
+                "Why is the dominant pollutant driving the overall AQI even if another pollutant has a higher concentration?",
+                "What engineering and GRAP control measures would reduce the dominant pollutant here?",
+                "Why does CPCB use the maximum sub-index method instead of averaging all pollutants?",
+                "Why are CO and O3 averaged over 8 hours while PM2.5 and PM10 are averaged over 24 hours?",
+            ],
+        )
+        default_q = "" if sample_q == "Custom question..." else sample_q
+        user_q = st.text_area("Ask a question about these readings or CPCB NAQI theory:", value=default_q, height=100)
+
+        if st.button("Ask AeroTrace AI", disabled=not api_key.strip()):
+            with st.spinner("Generating answer..."):
+                try:
+                    ans = answer_station_question(api_key, user_q, result, station, city, model=model_name)
+                    st.session_state["ai_answer"] = ans
+                except Exception as exc:
+                    st.error(str(exc))
+
+        if "ai_answer" in st.session_state:
+            st.markdown(st.session_state["ai_answer"])
+
+
 def render_reference_tab() -> None:
-    st.subheader("CPCB National Air Quality Index (NAQI) Reference")
+    st.markdown("#### CPCB National Air Quality Index (NAQI) Reference")
     st.markdown(
         """
-        The Indian National Air Quality Index (NAQI), established by the Central Pollution Control Board (CPCB)
-        with technical guidance from IIT Kanpur, aggregates up to **8 pollutants** into a single **0–500** scale
+        The Indian National Air Quality Index (NAQI) aggregates up to **8 pollutants** into a **0 to 500** scale
         using **piecewise linear interpolation** and the **Maximum Sub-Index Method**:
         """
     )
-    st.latex(r"I_p = \left(\frac{I_{\text{HI}} - I_{\text{LO}}}{B_{\text{HI}} - B_{\text{LO}}}\right)\cdot(C_p - B_{\text{LO}}) + I_{\text{LO}}, \qquad \text{AQI} = \max(I_1, I_2, \dots, I_n)")
+    st.latex(
+        r"I_p = \left(\frac{I_{\text{HI}} - I_{\text{LO}}}{B_{\text{HI}} - B_{\text{LO}}}\right)\cdot(C_p - B_{\text{LO}}) + I_{\text{LO}}, \qquad \text{AQI} = \max(I_1, I_2, \dots, I_n)"
+    )
 
     bp_rows = []
     for sym, spec in POLLUTANTS.items():
@@ -324,109 +595,32 @@ def render_reference_tab() -> None:
         )
     st.dataframe(pd.DataFrame(bp_rows), use_container_width=True, hide_index=True)
 
-    st.subheader("Health Impact Categories")
+    st.markdown("##### Health Impact Categories")
     cat_rows = [
-        {"Category": name, "AQI Range": f"{'0' if idx == 0 else CATEGORIES[idx-1][0]+1}-{upper}", "Health Impact": adv}
+        {"Category": name, "AQI Range": f"{'0' if idx == 0 else CATEGORIES[idx - 1][0] + 1}-{upper}", "Health Impact": adv}
         for idx, (upper, name, _, adv) in enumerate(CATEGORIES)
     ]
     st.dataframe(pd.DataFrame(cat_rows), use_container_width=True, hide_index=True)
 
 
-def render_ai_tab(api_key: str, model_name: str) -> None:
-    st.subheader("AeroTrace AI Diagnostics & Lab Tutor (Grounded in Gemini)")
-    st.caption(
-        "All AQI numbers are computed deterministically by CPCB piecewise linear interpolation. "
-        "Gemini analyzes those verified results to explain anomalies, expected readings, control strategies, and Q&A."
-    )
-
-    result: Optional[AQIResult] = st.session_state.get("last_result")
-    station = st.session_state.get("last_station", "Custom Station")
-    city = st.session_state.get("last_city", "Pune")
-
-    if not api_key.strip():
-        st.info(
-            "Enter your **Gemini API Key** in the left sidebar to unlock AI diagnostics, "
-            "expected vs. observed analysis, control solutions, and interactive Q&A."
-        )
-
-    if result is not None and result.valid:
-        st.success(
-            f"Active Station Context: **{station} ({city})** — "
-            f"AQI **{result.overall_aqi:.2f}** ({result.category}), Dominant: **{result.dominant_pollutant}**"
-        )
-    else:
-        st.warning("No valid station calculation is active in Tab 1 yet. Calculate an AQI first for station-specific diagnostics.")
-
-    col_diag, col_qa = st.columns([1.05, 0.95], gap="large")
-
-    with col_diag:
-        st.markdown("#### 1. Automated Station Diagnostic Report")
-        st.write("Generates: **Expected vs. Observed Readings**, **What Is Wrong & Sources**, and **Control Solutions**.")
-        if st.button("Generate Diagnostic Report", type="primary", disabled=not (api_key.strip() and result and result.valid)):
-            with st.spinner("Analyzing CPCB readings with Gemini..."):
-                try:
-                    report = generate_diagnostic_report(api_key, result, station, city, model=model_name)
-                    st.session_state["ai_report"] = report
-                except Exception as exc:
-                    st.error(str(exc))
-
-        if "ai_report" in st.session_state:
-            st.markdown(st.session_state["ai_report"])
-
-    with col_qa:
-        st.markdown("#### 2. Interactive ESS & AQI Q&A Tutor")
-        sample_q = st.selectbox(
-            "Quick Lab / Viva Questions (or type your own below)",
-            [
-                "Custom question...",
-                "Why is the dominant pollutant driving the overall AQI even if another pollutant has a higher concentration?",
-                "What engineering and GRAP control measures would reduce the dominant pollutant here?",
-                "Why does CPCB use the maximum sub-index method instead of averaging all pollutants?",
-                "Why are CO and O3 averaged over 8 hours while PM2.5 and PM10 are averaged over 24 hours?",
-            ],
-        )
-        default_q = "" if sample_q == "Custom question..." else sample_q
-        user_q = st.text_area("Ask a question about these readings or CPCB NAQI theory:", value=default_q, height=100)
-
-        if st.button("Ask AeroTrace AI", disabled=not api_key.strip()):
-            with st.spinner("Generating grounded answer..."):
-                try:
-                    ans = answer_station_question(api_key, user_q, result, station, city, model=model_name)
-                    st.session_state["ai_answer"] = ans
-                except Exception as exc:
-                    st.error(str(exc))
-
-        if "ai_answer" in st.session_state:
-            st.markdown(st.session_state["ai_answer"])
-
-
 def main() -> None:
-    st.title("AeroTrace — CPCB National Air Quality Index (NAQI) Studio")
-    st.caption(
-        "Environmental Science & Sustainability (ESS) Computational Lab — "
-        "Department of Chemical Engineering, MITAoE, Pune"
+    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    st.markdown(
+        """
+        <div class="at-topbar">
+            <div class="at-brand"><span class="at-dot"></span> AeroTrace</div>
+            <div class="at-sub">CPCB National Air Quality Index (NAQI)</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
-
-    with st.sidebar:
-        st.header("AeroTrace AI Settings")
-        gemini_key = st.text_input(
-            "Gemini API Key (BYOK)",
-            type="password",
-            help="Stored only in your current browser session memory. Never saved to disk or sent anywhere except Google's Gemini API.",
-        )
-        gemini_model = st.selectbox(
-            "Gemini Model",
-            ["gemini-2.5-flash", "gemini-2.0-flash"],
-            index=0,
-        )
-        st.caption("Leave blank to use AeroTrace purely with deterministic CPCB calculations.")
 
     tab1, tab2, tab3, tab4 = st.tabs(
         [
-            "Single Station Calculator",
-            "Batch CSV Analysis",
-            "AI Diagnostics & Q&A",
-            "CPCB Breakpoints & Theory",
+            "Calculator",
+            "Batch CSV",
+            "AI Diagnostics",
+            "CPCB Reference",
         ]
     )
     with tab1:
@@ -434,7 +628,7 @@ def main() -> None:
     with tab2:
         render_batch_tab()
     with tab3:
-        render_ai_tab(gemini_key, gemini_model)
+        render_ai_tab()
     with tab4:
         render_reference_tab()
 

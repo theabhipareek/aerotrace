@@ -9,9 +9,9 @@
   - Enforces CPCB's minimum-data validity rule: at least **3 pollutants**, including **`PM2.5` or `PM10`**.
   - Handles fractional concentrations falling between discrete CPCB table bands and caps extreme readings at `500.0` (*Severe*).
 - **Interactive Streamlit Web Studio (`app.py`)**
-  - **Single Station Calculator**: Presets (*Anand Vihar, Delhi* benchmark; *MITAoE, Pune* sample; *Severe Pollution Episode*) and custom inputs, CPCB color-coded AQI card, health advisories, GRAP mitigation context, Altair sub-index chart, **step-by-step LaTeX formula trace**, and CSV export.
+  - **Single Station Calculator**: Presets (*Anand Vihar, Delhi* benchmark; *Pune Station* sample; *Severe Pollution Episode*) and custom inputs, CPCB color-coded AQI card, health advisories, GRAP mitigation context, Altair sub-index chart, **step-by-step LaTeX formula trace**, and CSV export.
   - **Batch CSV Analysis**: Upload multi-station or time-series CSV files, validate each row against CPCB rules, view summary statistics and category distributions, and download annotated CSV results.
-  - **AI Diagnostics & Q&A (BYOK Gemini)**: Optional sidebar **Gemini API Key** (`gemini_assistant.py`) that uses the deterministic CPCB calculations as grounded context to generate *Expected vs. Observed* comparisons, emission-source explanations, engineering/GRAP control solutions, and interactive lab Q&A.
+  - **AI Diagnostics & Q&A (BYOK Gemini)**: Optional **Gemini API Key** (`gemini_assistant.py`) inside the AI Diagnostics tab that uses the deterministic CPCB calculations as grounded context to generate *Expected vs. Observed* comparisons, emission-source explanations, engineering/GRAP control solutions, and interactive Q&A.
   - **CPCB Reference & Theory**: Built-in 8-pollutant breakpoint matrix and health impact reference.
 - **Standalone Zero-Dependency CLI (`aqi.py`)**
   - Lightweight terminal calculator for 6 core pollutants (`PM2.5`, `PM10`, `NO2`, `SO2`, `CO`, `O3`) with ASCII sub-index bar visualization.
@@ -71,6 +71,5 @@ python -m unittest -v test_aqi_engine.py
 
 ## References
 
-- Central Pollution Control Board (CPCB) & IIT Kanpur — [National Air Quality Index (NAQI)](https://cpcb.gov.in/National-Air-Quality-Index/)
-- CPCB Air Quality Portal — [airquality.cpcb.gov.in](https://airquality.cpcb.gov.in/AQI_India/)
-- Department of Chemical Engineering, MIT Academy of Engineering (MITAoE), Pune — Environmental Science & Sustainability (ESS) Lab.
+- Central Pollution Control Board (CPCB) & IIT Kanpur: [National Air Quality Index (NAQI)](https://cpcb.gov.in/National-Air-Quality-Index/)
+- CPCB Air Quality Portal: [airquality.cpcb.gov.in](https://airquality.cpcb.gov.in/AQI_India/)
