@@ -47,19 +47,19 @@ def call_gemini(
     api_key: str,
     prompt: str,
     model: str = DEFAULT_MODEL,
-    timeout: int = 30,
+    timeout: int = 90,
 ) -> str:
     """Call Gemini generateContent REST API using a user-supplied API key."""
     cleaned_key = api_key.strip()
     if not cleaned_key:
-        raise ValueError("Please enter a valid Gemini API key in the sidebar.")
+        raise ValueError("Please enter a valid Gemini API key.")
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": 0.3,
-            "maxOutputTokens": 1200,
+            "maxOutputTokens": 900,
         },
     }
     data = json.dumps(payload).encode("utf-8")
@@ -84,6 +84,8 @@ def call_gemini(
         except json.JSONDecodeError:
             msg = err_text
         raise RuntimeError(f"Gemini API error ({exc.code}): {msg}") from exc
+    except TimeoutError as exc:
+        raise RuntimeError("Gemini API timed out while generating a response. Please try again.") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Network error contacting Gemini API: {exc.reason}") from exc
 
