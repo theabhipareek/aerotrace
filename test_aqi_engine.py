@@ -1,6 +1,6 @@
 import unittest
 
-from aqi_engine import compute_aqi, compute_sub_index
+from aqi_engine import compute_aqi, compute_sub_index, compute_us_epa_aqi
 
 
 class TestAQIEngine(unittest.TestCase):
@@ -52,6 +52,13 @@ class TestAQIEngine(unittest.TestCase):
         self.assertTrue(res.valid)
         self.assertEqual(len(res.sub_indices), 8)
         self.assertEqual(res.category, "Good")
+
+    def test_us_epa_comparison(self):
+        epa = compute_us_epa_aqi({"PM2.5": 110, "PM10": 280, "NO2": 95, "CO": 1.8})
+        self.assertTrue(epa["valid"])
+        self.assertEqual(epa["dominant_pollutant"], "PM2.5")
+        self.assertEqual(epa["category"], "Unhealthy")
+        self.assertGreater(epa["overall_aqi"], 150)
 
 
 if __name__ == "__main__":

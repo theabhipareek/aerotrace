@@ -316,3 +316,119 @@ def compute_aqi(concentrations: Dict[str, float]) -> AQIResult:
         dominant_pollutant=dom,
         health_advisory=advisory,
     )
+
+
+# US-EPA AQI breakpoints (2024 PM2.5 update) in native EPA units
+US_EPA_BREAKPOINTS: Dict[str, List[Breakpoint]] = {
+    "PM2.5": [
+        (0.0, 9.0, 0, 50),
+        (9.1, 35.4, 51, 100),
+        (35.5, 55.4, 101, 150),
+        (55.5, 125.4, 151, 200),
+        (125.5, 225.4, 201, 300),
+        (225.5, 325.4, 301, 500),
+    ],
+    "PM10": [
+        (0.0, 54.0, 0, 50),
+        (55.0, 154.0, 51, 100),
+        (155.0, 254.0, 101, 150),
+        (255.0, 354.0, 151, 200),
+        (355.0, 424.0, 201, 300),
+        (425.0, 604.0, 301, 500),
+    ],
+    "CO": [
+        (0.0, 4.4, 0, 50),
+        (4.5, 9.4, 51, 100),
+        (9.5, 12.4, 101, 150),
+        (12.5, 15.4, 151, 200),
+        (15.5, 30.4, 201, 300),
+        (30.5, 50.4, 301, 500),
+    ],
+    "NO2": [
+        (0.0, 53.0, 0, 50),
+        (54.0, 100.0, 51, 100),
+        (101.0, 360.0, 101, 150),
+        (361.0, 649.0, 151, 200),
+        (650.0, 1249.0, 201, 300),
+        (1250.0, 2049.0, 301, 500),
+    ],
+    "SO2": [
+        (0.0, 35.0, 0, 50),
+        (36.0, 75.0, 51, 100),
+        (76.0, 185.0, 101, 150),
+        (186.0, 304.0, 151, 200),
+        (305.0, 604.0, 201, 300),
+        (605.0, 1004.0, 301, 500),
+    ],
+    "O3": [
+        (0.000, 0.054, 0, 50),
+        (0.055, 0.070, 51, 100),
+        (0.071, 0.085, 101, 150),
+        (0.086, 0.105, 151, 200),
+        (0.106, 0.200, 201, 300),
+    ],
+}
+
+US_EPA_CATEGORIES: List[Tuple[int, str, str]] = [
+    (50, "Good", "#00E400"),
+    (100, "Moderate", "#FFFF00"),
+    (150, "Unhealthy for Sensitive Groups", "#FF7E00"),
+    (200, "Unhealthy", "#FF0000"),
+    (300, "Very Unhealthy", "#8F3F97"),
+    (500, "Hazardous", "#7E0023"),
+]
+
+
+def _to_us_epa_unit(pollutant: str, cpcb_value: float) -> float:
+    """Convert CPCB units (ug/m3, or mg/m3 for CO) to US-EPA units at 25 C, 1 atm."""
+    if pollutant == "CO":
+        return cpcb_value / 1.145
+    if pollutant == "NO2":
+        return cpcb_value / 1.88
+    if pollutant == "SO2":
+        return cpcb_value / 2.62
+    if pollutant == "O3":
+        return cpcb_value / 1960.0
+    return cpcb_value
+
+
+def _us_epa_category(aqi_val: float) -> Tuple[str, str]:
+    for upper, name, color in US_EPA_CATEGORIES:
+        if aqi_val <= upper:
+            return name, color
+    _, name, color = US_EPA_CATEGORIES[-1]
+    return name, color
+
+
+def compute_us_epa_aqi(concentrations: Dict[str, float]) -> Dict[str, object]:
+    """Compute US-EPA AQI from CPCB-unit concentrations for side-by-side comparison."""
+    sub_scores: Dict[str, float] = {}
+    for p, val in concentrations.items():
+        if val is None or val < 0 or p not in US_EPA_BREAKPOINTS:
+            continue
+        conv = _to_us_epa_unit(p, float(val))
+        bps = US_EPA_BREAKPOINTS[p]
+        score = 500.0
+        for idx, (b_lo, b_hi, i_lo, i_hi) in enumerate(bps):
+            if conv <= b_hi:
+                eff_lo = bps[idx - 1][1] if (idx > 0 and conv < b_lo) else b_lo
+                eff_i_lo = bps[idx - 1][3] if (idx > 0 and conv < b_lo) else i_lo
+                score = ((i_hi - eff_i_lo) / (b_hi - eff_lo)) * (conv - eff_lo) + eff_i_lo
+                break
+        sub_scores[p] = round(score, 2)
+
+    if not sub_scores:
+        return {"valid": False}
+
+    dom = max(sub_scores, key=sub_scores.get)
+    overall = sub_scores[dom]
+    cat_name, color = _us_epa_category(overall)
+    return {
+        "valid": True,
+        "overall_aqi": overall,
+        "rounded_aqi": round(overall),
+        "category": cat_name,
+        "color": color,
+        "dominant_pollutant": dom,
+        "sub_indices": sub_scores,
+    }

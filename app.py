@@ -10,7 +10,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from aqi_engine import AQIResult, CATEGORIES, POLLUTANTS, compute_aqi
+from aqi_engine import AQIResult, CATEGORIES, POLLUTANTS, compute_aqi, compute_us_epa_aqi
 from gemini_assistant import answer_station_question, generate_diagnostic_report
 
 st.set_page_config(
@@ -281,7 +281,11 @@ def render_calculator_tab() -> None:
             obs_date = st.date_input("Observation Date", value=date.today())
 
     preset_vals = PRESETS[preset_name]
-    st.caption("Enter at least **3 pollutants**, including **PM2.5** or **PM10**. Clear a field to skip it.")
+    c_note, c_epa = st.columns([0.65, 0.35])
+    with c_note:
+        st.caption("Enter at least **3 pollutants**, including **PM2.5** or **PM10**. Clear a field to skip it.")
+    with c_epa:
+        compare_epa = st.checkbox("Compare with US-EPA AQI", value=False)
 
     # Clean 2-column x 3-row grid for the 6 core pollutants
     selected_concentrations: Dict[str, float] = {}
@@ -333,6 +337,15 @@ def render_calculator_tab() -> None:
 
     st.info(f"**Health Advisory:** {result.health_advisory}")
     st.caption(f"**Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category, '')}")
+
+    if compare_epa:
+        epa = compute_us_epa_aqi(selected_concentrations)
+        if epa.get("valid"):
+            e1, e2, e3 = st.columns(3)
+            e1.metric("CPCB NAQI", f"{result.rounded_aqi}", result.category)
+            e2.metric("US-EPA AQI", f"{epa['rounded_aqi']}", str(epa["category"]))
+            e3.metric("US-EPA Dominant", str(epa["dominant_pollutant"]))
+            st.caption("Note: US-EPA uses stricter PM2.5 breakpoints (2024 standard) and 1-hr NO2/SO2 conversions at 25 C, 1 atm.")
 
     rows = [
         {
