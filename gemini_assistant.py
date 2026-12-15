@@ -1,0 +1,146 @@
+"""Grounded Gemini BYOK assistant for AeroTrace CPCB NAQI diagnostics and Q&A."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from typing import Optional
+
+from aqi_engine import AQIResult, POLLUTANTS
+
+
+# Upper bound of CPCB "Good" (0-50) and "Satisfactory" (51-100) bands for reference
+GOOD_LIMITS = {sym: spec.breakpoints[0][1] for sym, spec in POLLUTANTS.items()}
+SATISFACTORY_LIMITS = {sym: spec.breakpoints[1][1] for sym, spec in POLLUTANTS.items()}
+
+
+def build_grounded_context(
+    result: AQIResult,
+    station_name: str = "Custom Station",
+    city_name: str = "Unknown",
+) -> str:
+    """Serialize deterministic CPCB NAQI results into a grounded prompt context."""
+    lines = [
+        f"Station: {station_name} ({city_name})",
+        f"Overall CPCB NAQI: {result.overall_aqi:.2f} (Rounded: {result.rounded_aqi})",
+        f"Category: {result.category}",
+        f"Dominant Pollutant: {result.dominant_pollutant}",
+        f"Official Health Advisory: {result.health_advisory}",
+        "",
+        "Observed Pollutants vs. CPCB Expected Good/Satisfactory Thresholds:",
+    ]
+    for sym, sub in result.sub_indices.items():
+        good_hi = GOOD_LIMITS[sym]
+        sat_hi = SATISFACTORY_LIMITS[sym]
+        lines.append(
+            f"- {sym}: Observed = {sub.concentration:g} {sub.unit} | "
+            f"Sub-Index = {sub.sub_index:.2f} ({sub.category}) | "
+            f"CPCB Good <= {good_hi:g} {sub.unit}, Satisfactory <= {sat_hi:g} {sub.unit}"
+        )
+    return "\n".join(lines)
+
+
+def call_gemini(
+    api_key: str,
+    prompt: str,
+    model: str = "gemini-2.5-flash",
+    timeout: int = 30,
+) -> str:
+    """Call Gemini generateContent REST API using a user-supplied API key."""
+    cleaned_key = api_key.strip()
+    if not cleaned_key:
+        raise ValueError("Please enter a valid Gemini API key in the sidebar.")
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.3,
+            "maxOutputTokens": 1200,
+        },
+    }
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": cleaned_key,
+        },
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        err_text = exc.read().decode("utf-8", errors="replace")
+        try:
+            err_json = json.loads(err_text)
+            msg = err_json.get("error", {}).get("message", err_text)
+        except json.JSONDecodeError:
+            msg = err_text
+        raise RuntimeError(f"Gemini API error ({exc.code}): {msg}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Network error contacting Gemini API: {exc.reason}") from exc
+
+    candidates = body.get("candidates", [])
+    if not candidates:
+        raise RuntimeError("Gemini returned no candidates. Check API key or safety filters.")
+    parts = candidates[0].get("content", {}).get("parts", [])
+    text = "".join(part.get("text", "") for part in parts).strip()
+    if not text:
+        raise RuntimeError("Gemini returned an empty response.")
+    return text
+
+
+def generate_diagnostic_report(
+    api_key: str,
+    result: AQIResult,
+    station_name: str,
+    city_name: str,
+    model: str = "gemini-2.5-flash",
+) -> str:
+    """Generate a structured diagnostic report grounded in computed AQI results."""
+    context = build_grounded_context(result, station_name, city_name)
+    prompt = f"""You are an Environmental Science & Chemical Engineering teaching assistant.
+Analyze ONLY the verified CPCB NAQI measurements below. Do not recalculate or alter the AQI numbers.
+
+{context}
+
+Provide a clear, structured response with these 3 sections:
+1. **Expected vs. Observed Readings**: Identify which pollutants exceed CPCB Good/Satisfactory thresholds and by how much.
+2. **What Is Wrong & Likely Sources**: Explain the primary chemical/urban/industrial emission sources behind the elevated pollutants (especially the dominant pollutant).
+3. **Control & Mitigation Solutions**: Give practical short-term actions (CPCB GRAP/NCAP measures) and engineering controls (e.g., dust suppression, catalytic converters, scrubbers, electrostatic precipitators where relevant).
+"""
+    return call_gemini(api_key=api_key, prompt=prompt, model=model)
+
+
+def answer_station_question(
+    api_key: str,
+    question: str,
+    result: Optional[AQIResult],
+    station_name: str,
+    city_name: str,
+    model: str = "gemini-2.5-flash",
+) -> str:
+    """Answer a user/student Q&A query grounded in the current CPCB NAQI state."""
+    if not question.strip():
+        raise ValueError("Please enter a question.")
+
+    context = (
+        build_grounded_context(result, station_name, city_name)
+        if (result is not None and result.valid)
+        else "No valid station calculation is currently loaded; answer using CPCB NAQI theory."
+    )
+    prompt = f"""You are an Environmental Science & Sustainability (ESS) lab tutor for Chemical Engineering students.
+Use the current verified CPCB NAQI context below to answer the student's question accurately and concisely.
+Do not invent or alter any AQI numbers.
+
+Context:
+{context}
+
+Student Question: {question.strip()}
+"""
+    return call_gemini(api_key=api_key, prompt=prompt, model=model)

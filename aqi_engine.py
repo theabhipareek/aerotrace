@@ -1,0 +1,318 @@
+"""CPCB National Air Quality Index (NAQI) calculation engine.
+
+Implements piecewise linear interpolation for all 8 CPCB NAQI pollutants
+(PM2.5, PM10, NO2, SO2, CO, O3, NH3, Pb), minimum-data validation rules,
+category classification, and health advisories.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+
+Breakpoint = Tuple[float, float, int, int]
+
+
+@dataclass(frozen=True)
+class PollutantSpec:
+    symbol: str
+    name: str
+    unit: str
+    averaging_period: str
+    breakpoints: List[Breakpoint]
+
+
+# Official CPCB NAQI breakpoints: (B_LO, B_HI, I_LO, I_HI)
+POLLUTANTS: Dict[str, PollutantSpec] = {
+    "PM2.5": PollutantSpec(
+        symbol="PM2.5",
+        name="Fine Particulate Matter",
+        unit="ug/m3",
+        averaging_period="24-hour",
+        breakpoints=[
+            (0.0, 30.0, 0, 50),
+            (31.0, 60.0, 51, 100),
+            (61.0, 90.0, 101, 200),
+            (91.0, 120.0, 201, 300),
+            (121.0, 250.0, 301, 400),
+            (251.0, 500.0, 401, 500),
+        ],
+    ),
+    "PM10": PollutantSpec(
+        symbol="PM10",
+        name="Particulate Matter",
+        unit="ug/m3",
+        averaging_period="24-hour",
+        breakpoints=[
+            (0.0, 50.0, 0, 50),
+            (51.0, 100.0, 51, 100),
+            (101.0, 250.0, 101, 200),
+            (251.0, 350.0, 201, 300),
+            (351.0, 430.0, 301, 400),
+            (431.0, 600.0, 401, 500),
+        ],
+    ),
+    "NO2": PollutantSpec(
+        symbol="NO2",
+        name="Nitrogen Dioxide",
+        unit="ug/m3",
+        averaging_period="24-hour",
+        breakpoints=[
+            (0.0, 40.0, 0, 50),
+            (41.0, 80.0, 51, 100),
+            (81.0, 180.0, 101, 200),
+            (181.0, 280.0, 201, 300),
+            (281.0, 400.0, 301, 400),
+            (401.0, 800.0, 401, 500),
+        ],
+    ),
+    "SO2": PollutantSpec(
+        symbol="SO2",
+        name="Sulfur Dioxide",
+        unit="ug/m3",
+        averaging_period="24-hour",
+        breakpoints=[
+            (0.0, 40.0, 0, 50),
+            (41.0, 80.0, 51, 100),
+            (81.0, 380.0, 101, 200),
+            (381.0, 800.0, 201, 300),
+            (801.0, 1600.0, 301, 400),
+            (1601.0, 2000.0, 401, 500),
+        ],
+    ),
+    "CO": PollutantSpec(
+        symbol="CO",
+        name="Carbon Monoxide",
+        unit="mg/m3",
+        averaging_period="8-hour",
+        breakpoints=[
+            (0.0, 1.0, 0, 50),
+            (1.1, 2.0, 51, 100),
+            (2.1, 10.0, 101, 200),
+            (10.1, 17.0, 201, 300),
+            (17.1, 34.0, 301, 400),
+            (34.1, 50.0, 401, 500),
+        ],
+    ),
+    "O3": PollutantSpec(
+        symbol="O3",
+        name="Ozone",
+        unit="ug/m3",
+        averaging_period="8-hour",
+        breakpoints=[
+            (0.0, 50.0, 0, 50),
+            (51.0, 100.0, 51, 100),
+            (101.0, 168.0, 101, 200),
+            (169.0, 208.0, 201, 300),
+            (209.0, 748.0, 301, 400),
+            (749.0, 1000.0, 401, 500),
+        ],
+    ),
+    "NH3": PollutantSpec(
+        symbol="NH3",
+        name="Ammonia",
+        unit="ug/m3",
+        averaging_period="24-hour",
+        breakpoints=[
+            (0.0, 200.0, 0, 50),
+            (201.0, 400.0, 51, 100),
+            (401.0, 800.0, 101, 200),
+            (801.0, 1200.0, 201, 300),
+            (1201.0, 1800.0, 301, 400),
+            (1801.0, 2400.0, 401, 500),
+        ],
+    ),
+    "Pb": PollutantSpec(
+        symbol="Pb",
+        name="Lead",
+        unit="ug/m3",
+        averaging_period="24-hour",
+        breakpoints=[
+            (0.0, 0.5, 0, 50),
+            (0.6, 1.0, 51, 100),
+            (1.1, 2.0, 101, 200),
+            (2.1, 3.0, 201, 300),
+            (3.1, 3.5, 301, 400),
+            (3.6, 5.0, 401, 500),
+        ],
+    ),
+}
+
+
+CATEGORIES: List[Tuple[int, str, str, str]] = [
+    (
+        50,
+        "Good",
+        "#00B050",
+        "Minimal impact.",
+    ),
+    (
+        100,
+        "Satisfactory",
+        "#92D050",
+        "May cause minor breathing discomfort to sensitive people.",
+    ),
+    (
+        200,
+        "Moderate",
+        "#E6B800",
+        "May cause breathing discomfort to people with lung disease such as asthma, "
+        "and discomfort to people with heart disease, children and older adults.",
+    ),
+    (
+        300,
+        "Poor",
+        "#FF9900",
+        "May cause breathing discomfort to people on prolonged exposure, "
+        "and discomfort to people with heart disease with short exposure.",
+    ),
+    (
+        400,
+        "Very Poor",
+        "#FF0000",
+        "May cause respiratory illness to people on prolonged exposure. "
+        "Effect may be more pronounced in people with lung and heart diseases.",
+    ),
+    (
+        500,
+        "Severe",
+        "#C00000",
+        "May cause respiratory effects even on healthy people and serious health "
+        "impacts on people with lung/heart diseases.",
+    ),
+]
+
+
+@dataclass(frozen=True)
+class SubIndexResult:
+    pollutant: str
+    concentration: float
+    unit: str
+    b_lo: float
+    b_hi: float
+    i_lo: int
+    i_hi: int
+    sub_index: float
+    category: str
+    color: str
+
+
+@dataclass(frozen=True)
+class AQIResult:
+    valid: bool
+    error: Optional[str]
+    sub_indices: Dict[str, SubIndexResult]
+    overall_aqi: Optional[float]
+    rounded_aqi: Optional[int]
+    category: Optional[str]
+    color: Optional[str]
+    dominant_pollutant: Optional[str]
+    health_advisory: Optional[str]
+
+
+def get_category(aqi_value: float) -> Tuple[str, str, str]:
+    """Return (category_name, hex_color, health_advisory) for an AQI value."""
+    for upper, name, color, advisory in CATEGORIES:
+        if aqi_value <= upper:
+            return name, color, advisory
+    _, name, color, advisory = CATEGORIES[-1]
+    return name, color, advisory
+
+
+def compute_sub_index(pollutant: str, concentration: float) -> SubIndexResult:
+    """Compute CPCB sub-index using piecewise linear interpolation."""
+    if pollutant not in POLLUTANTS:
+        raise ValueError(f"Unsupported pollutant: {pollutant}")
+    if concentration < 0:
+        raise ValueError(f"Concentration for {pollutant} cannot be negative.")
+
+    spec = POLLUTANTS[pollutant]
+    bps = spec.breakpoints
+
+    for idx, (b_lo, b_hi, i_lo, i_hi) in enumerate(bps):
+        if concentration <= b_hi:
+            # Handle fractional values falling in the discrete gap (prev_b_hi, b_lo)
+            eff_b_lo = bps[idx - 1][1] if (idx > 0 and concentration < b_lo) else b_lo
+            eff_i_lo = bps[idx - 1][3] if (idx > 0 and concentration < b_lo) else i_lo
+            value = ((i_hi - eff_i_lo) / (b_hi - eff_b_lo)) * (concentration - eff_b_lo) + eff_i_lo
+            cat_name, color, _ = get_category(value)
+            return SubIndexResult(
+                pollutant=pollutant,
+                concentration=concentration,
+                unit=spec.unit,
+                b_lo=eff_b_lo,
+                b_hi=b_hi,
+                i_lo=eff_i_lo,
+                i_hi=i_hi,
+                sub_index=round(value, 2),
+                category=cat_name,
+                color=color,
+            )
+
+    # Exceeds highest defined breakpoint: cap at 500
+    b_lo, b_hi, i_lo, i_hi = bps[-1]
+    cat_name, color, _ = get_category(500.0)
+    return SubIndexResult(
+        pollutant=pollutant,
+        concentration=concentration,
+        unit=spec.unit,
+        b_lo=b_lo,
+        b_hi=b_hi,
+        i_lo=i_lo,
+        i_hi=i_hi,
+        sub_index=500.0,
+        category=cat_name,
+        color=color,
+    )
+
+
+def compute_aqi(concentrations: Dict[str, float]) -> AQIResult:
+    """Compute overall CPCB NAQI from a mapping of pollutant -> concentration."""
+    cleaned: Dict[str, float] = {}
+    for p, val in concentrations.items():
+        if val is None:
+            continue
+        if val < 0:
+            return AQIResult(
+                valid=False,
+                error=f"Negative concentration for {p}: {val}",
+                sub_indices={},
+                overall_aqi=None,
+                rounded_aqi=None,
+                category=None,
+                color=None,
+                dominant_pollutant=None,
+                health_advisory=None,
+            )
+        cleaned[p] = float(val)
+
+    if len(cleaned) < 3 or not ("PM2.5" in cleaned or "PM10" in cleaned):
+        return AQIResult(
+            valid=False,
+            error="CPCB NAQI requires at least 3 pollutants, including PM2.5 or PM10.",
+            sub_indices={},
+            overall_aqi=None,
+            rounded_aqi=None,
+            category=None,
+            color=None,
+            dominant_pollutant=None,
+            health_advisory=None,
+        )
+
+    sub_results = {p: compute_sub_index(p, c) for p, c in cleaned.items()}
+    dom = max(sub_results, key=lambda k: sub_results[k].sub_index)
+    overall = sub_results[dom].sub_index
+    cat_name, color, advisory = get_category(overall)
+
+    return AQIResult(
+        valid=True,
+        error=None,
+        sub_indices=sub_results,
+        overall_aqi=overall,
+        rounded_aqi=round(overall),
+        category=cat_name,
+        color=color,
+        dominant_pollutant=dom,
+        health_advisory=advisory,
+    )

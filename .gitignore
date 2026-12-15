@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Secrets & local config
+.env
+.streamlit/secrets.toml
+
+# Local lab manual PDF and draft journal manuscript
+*.pdf
+JOURNAL_PAPER.md
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
