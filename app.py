@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import date
+from datetime import date, datetime
 from typing import Dict, Optional
 
 import altair as alt
@@ -27,7 +27,7 @@ CUSTOM_CSS = """
   display: none !important;
 }
 .block-container {
-  max-width: 1080px;
+  max-width: 1120px;
   padding-top: 2rem;
   padding-bottom: 3rem;
 }
@@ -58,7 +58,7 @@ CUSTOM_CSS = """
   border-radius: 14px;
   padding: 20px 22px;
   box-shadow: 0 2px 10px rgba(16, 24, 40, 0.04);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .at-eyebrow {
   font-size: 11px;
@@ -125,7 +125,7 @@ CUSTOM_CSS = """
 .at-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 20px;
+  gap: 18px;
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid #e6e8ee;
@@ -210,17 +210,79 @@ def _scale_bar_html(aqi_value: float) -> str:
     """
 
 
-def render_ai_section(result: AQIResult, station: str, city: str) -> None:
-    with st.expander("AI Analysis & Q&A (Optional Gemini Key)", expanded=False):
+def _build_markdown_report(
+    result: AQIResult,
+    df_res: pd.DataFrame,
+    station_name: str,
+    city_name: str,
+    obs_date: date,
+    case_type: str,
+    epa_data: Optional[Dict[str, object]] = None,
+    ai_report: Optional[str] = None,
+) -> str:
+    generated_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    lines = [
+        "# AeroTrace Air Quality Assessment Report",
+        "",
+        "## 1. Station & Case Details",
+        f"- **Case Type:** {case_type}",
+        f"- **Station:** {station_name}",
+        f"- **City / Location:** {city_name}",
+        f"- **Observation Date:** {obs_date}",
+        "",
+        "## 2. Overall CPCB NAQI Summary",
+        f"- **Overall AQI:** {result.overall_aqi:.2f} (~{result.rounded_aqi})",
+        f"- **Category:** {result.category}",
+        f"- **Dominant Pollutant:** {result.dominant_pollutant}",
+        f"- **Health Advisory:** {result.health_advisory}",
+        f"- **Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category or '', '')}",
+        "",
+    ]
+
+    if epa_data and epa_data.get("valid"):
+        lines.extend(
+            [
+                "## 3. US-EPA AQI Comparison",
+                f"- **US-EPA AQI:** {epa_data['rounded_aqi']} ({epa_data['category']})",
+                f"- **US-EPA Dominant Pollutant:** {epa_data['dominant_pollutant']}",
+                "",
+            ]
+        )
+
+    lines.append("## Pollutant Readings & Sub-Indices")
+    lines.append("| Pollutant | Concentration | Unit | B_LO - B_HI | I_LO - I_HI | Sub-Index | Category | Dominant |")
+    lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |")
+    for _, r in df_res.iterrows():
+        lines.append(
+            f"| {r['Pollutant']} | {r['Concentration']} | {r['Unit']} | "
+            f"{r['B_LO - B_HI']} | {r['I_LO - I_HI']} | {r['Sub-Index']} | {r['Category']} | {r['Dominant']} |"
+        )
+    lines.append("")
+
+    if ai_report:
+        lines.extend(["## AI Diagnostic Analysis", ai_report.strip(), ""])
+
+    lines.extend(
+        [
+            "---",
+            f"**Citation:** Generated at {generated_ts} from **AeroTrace** (CPCB NAQI Simulator) | "
+            f"Case: {case_type} | Station: {station_name}, {city_name} (Date: {obs_date}).",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def render_ai_section(result: AQIResult, station: str, city: str, case_type: str) -> Optional[str]:
+    with st.expander("AI Diagnostic Report & Q&A (Optional Gemini Key)", expanded=False):
         st.caption(
-            "AQI numbers are computed deterministically above. Provide a Gemini API key "
-            "to generate expected vs. observed diagnostics, control measures, and Q&A."
+            "AQI values are computed deterministically above. Enter a Gemini API key "
+            "to generate a formal diagnostic report and ask follow-up questions."
         )
         api_key = st.text_input(
             "Gemini API Key",
             type="password",
             key="gemini_key",
-            help="Stored only in your current browser session memory.",
+            help="Held only in your current browser session memory. Never saved to disk.",
         )
 
         c_diag, c_qa = st.columns(2, gap="medium")
@@ -231,9 +293,11 @@ def render_ai_section(result: AQIResult, station: str, city: str) -> None:
                 disabled=not api_key.strip(),
                 use_container_width=True,
             ):
-                with st.spinner("Analyzing CPCB readings..."):
+                with st.spinner("Generating report..."):
                     try:
-                        report = generate_diagnostic_report(api_key, result, station, city)
+                        report = generate_diagnostic_report(
+                            api_key, result, station, city, case_type=case_type
+                        )
                         st.session_state["ai_report"] = report
                     except Exception as exc:
                         st.error(str(exc))
@@ -253,109 +317,125 @@ def render_ai_section(result: AQIResult, station: str, city: str) -> None:
             ):
                 with st.spinner("Generating answer..."):
                     try:
-                        ans = answer_station_question(api_key, user_q, result, station, city)
+                        ans = answer_station_question(
+                            api_key, user_q, result, station, city, case_type=case_type
+                        )
                         st.session_state["ai_answer"] = ans
                     except Exception as exc:
                         st.error(str(exc))
             if "ai_answer" in st.session_state:
                 st.markdown(st.session_state["ai_answer"])
 
+    return st.session_state.get("ai_report")
+
 
 def render_calculator_tab() -> None:
-    top_l, top_r = st.columns([0.55, 0.45])
-    with top_l:
+    col_left, col_right = st.columns([0.95, 1.35], gap="large")
+
+    with col_left:
+        st.markdown("#### Inputs")
         preset_name = st.selectbox("Preset Scenario", list(PRESETS.keys()))
-    with top_r:
-        with st.popover("Station Metadata", use_container_width=True):
-            station_name = st.text_input("Station Name", value="Station 01")
-            city_name = st.text_input("City / Location", value="Pune")
+        preset_vals = PRESETS[preset_name]
+
+        default_case_idx = 0 if preset_name == "Custom Input" else 1
+        with st.expander("Station / Case Information", expanded=False):
+            case_type = st.radio(
+                "Case Type",
+                ["Observed Station Data", "Hypothetical Case"],
+                index=default_case_idx,
+                horizontal=True,
+            )
+            station_name = st.text_input(
+                "Station / Case Name",
+                value="Anand Vihar" if "Anand Vihar" in preset_name else "Station 01",
+            )
+            city_name = st.text_input(
+                "City / Location",
+                value="Delhi" if "Delhi" in preset_name else "Pune",
+            )
             obs_date = st.date_input("Observation Date", value=date.today())
 
-    preset_vals = PRESETS[preset_name]
-    c_note, c_epa = st.columns([0.65, 0.35])
-    with c_note:
-        st.caption("Enter at least **3 pollutants**, including **PM2.5** or **PM10**. Clear a field to skip it.")
-    with c_epa:
         compare_epa = st.checkbox("Compare with US-EPA AQI", value=False)
+        st.caption("Enter at least **3 pollutants**, including **PM2.5** or **PM10**. Clear a field to skip.")
 
-    # Clean 2-column x 3-row grid for the 6 core pollutants
-    selected_concentrations: Dict[str, float] = {}
-    cols = st.columns(2, gap="medium")
-    for idx, symbol in enumerate(CORE_POLLUTANTS):
-        spec = POLLUTANTS[symbol]
-        default_val = float(preset_vals[symbol]) if symbol in preset_vals else None
-        with cols[idx % 2]:
-            val = st.number_input(
-                f"{spec.symbol} ({spec.unit}, {spec.averaging_period})",
-                min_value=0.0,
-                step=1.0 if spec.unit == "ug/m3" else 0.1,
-                value=default_val,
-                placeholder="Skip",
-                key=f"inp_{preset_name}_{symbol}",
-            )
-            if val is not None:
-                selected_concentrations[symbol] = float(val)
+        # Clean 2-column x 3-row grid for the 6 core pollutants
+        selected_concentrations: Dict[str, float] = {}
+        cols = st.columns(2, gap="small")
+        for idx, symbol in enumerate(CORE_POLLUTANTS):
+            spec = POLLUTANTS[symbol]
+            default_val = float(preset_vals[symbol]) if symbol in preset_vals else None
+            with cols[idx % 2]:
+                val = st.number_input(
+                    f"{spec.symbol} ({spec.unit}, {spec.averaging_period})",
+                    min_value=0.0,
+                    step=1.0 if spec.unit == "ug/m3" else 0.1,
+                    value=default_val,
+                    placeholder="Skip",
+                    key=f"inp_{preset_name}_{symbol}",
+                )
+                if val is not None:
+                    selected_concentrations[symbol] = float(val)
 
     result = compute_aqi(selected_concentrations)
-    if not result.valid:
-        st.warning(result.error or "Invalid input.")
-        return
 
-    assert result.overall_aqi is not None
-    assert result.category is not None
-    assert result.dominant_pollutant is not None
-    assert result.health_advisory is not None
+    with col_right:
+        st.markdown("#### Results & Graphs")
+        if not result.valid:
+            st.warning(result.error or "Invalid input.")
+            return
 
-    badge_bg, badge_fg = CATEGORY_BADGE_STYLES.get(result.category, ("#f4f5f8", "#101828"))
-    st.markdown(
-        f"""
-        <div class="at-card">
-            <div class="at-eyebrow">Overall CPCB NAQI</div>
-            <div class="at-aqi-row">
-                <div class="at-aqi-num">{result.overall_aqi:.2f} <span style="font-size:18px; color:#6a7282; font-weight:500;">(~{result.rounded_aqi})</span></div>
-                <span class="at-badge" style="background:{badge_bg}; color:{badge_fg};">{result.category}</span>
+        assert result.overall_aqi is not None
+        assert result.category is not None
+        assert result.dominant_pollutant is not None
+        assert result.health_advisory is not None
+
+        badge_bg, badge_fg = CATEGORY_BADGE_STYLES.get(result.category, ("#f4f5f8", "#101828"))
+        st.markdown(
+            f"""
+            <div class="at-card">
+                <div class="at-eyebrow">Overall CPCB NAQI ({case_type})</div>
+                <div class="at-aqi-row">
+                    <div class="at-aqi-num">{result.overall_aqi:.2f} <span style="font-size:18px; color:#6a7282; font-weight:500;">(~{result.rounded_aqi})</span></div>
+                    <span class="at-badge" style="background:{badge_bg}; color:{badge_fg};">{result.category}</span>
+                </div>
+                {_scale_bar_html(result.overall_aqi)}
+                <div class="at-meta">
+                    <div>Dominant: <b>{result.dominant_pollutant}</b></div>
+                    <div>Station: <b>{station_name}, {city_name}</b></div>
+                    <div>Date: <b>{obs_date}</b></div>
+                </div>
             </div>
-            {_scale_bar_html(result.overall_aqi)}
-            <div class="at-meta">
-                <div>Dominant Pollutant: <b>{result.dominant_pollutant}</b></div>
-                <div>Station: <b>{station_name}, {city_name}</b></div>
-                <div>Date: <b>{obs_date}</b></div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+            """,
+            unsafe_allow_html=True,
+        )
 
-    st.info(f"**Health Advisory:** {result.health_advisory}")
-    st.caption(f"**Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category, '')}")
-
-    if compare_epa:
-        epa = compute_us_epa_aqi(selected_concentrations)
-        if epa.get("valid"):
+        epa_data = compute_us_epa_aqi(selected_concentrations) if compare_epa else None
+        if epa_data and epa_data.get("valid"):
             e1, e2, e3 = st.columns(3)
             e1.metric("CPCB NAQI", f"{result.rounded_aqi}", result.category)
-            e2.metric("US-EPA AQI", f"{epa['rounded_aqi']}", str(epa["category"]))
-            e3.metric("US-EPA Dominant", str(epa["dominant_pollutant"]))
-            st.caption("Note: US-EPA uses stricter PM2.5 breakpoints (2024 standard) and 1-hr NO2/SO2 conversions at 25 C, 1 atm.")
+            e2.metric("US-EPA AQI", f"{epa_data['rounded_aqi']}", str(epa_data["category"]))
+            e3.metric("US-EPA Dominant", str(epa_data["dominant_pollutant"]))
+            st.caption("US-EPA uses 2024 PM2.5 breakpoints and 1-hr NO2/SO2 conversions at 25 C, 1 atm.")
 
-    rows = [
-        {
-            "Pollutant": sub.pollutant,
-            "Concentration": sub.concentration,
-            "Unit": sub.unit,
-            "B_LO - B_HI": f"{sub.b_lo:g} - {sub.b_hi:g}",
-            "I_LO - I_HI": f"{sub.i_lo} - {sub.i_hi}",
-            "Sub-Index": sub.sub_index,
-            "Category": sub.category,
-            "Color": sub.color,
-            "Dominant": "Yes" if p == result.dominant_pollutant else "",
-        }
-        for p, sub in result.sub_indices.items()
-    ]
-    df_res = pd.DataFrame(rows)
+        st.info(f"**Health Advisory:** {result.health_advisory}")
+        st.caption(f"**Mitigation Context:** {MITIGATION_SUGGESTIONS.get(result.category, '')}")
 
-    c_chart, c_table = st.columns([0.95, 1.05], gap="medium")
-    with c_chart:
+        rows = [
+            {
+                "Pollutant": sub.pollutant,
+                "Concentration": sub.concentration,
+                "Unit": sub.unit,
+                "B_LO - B_HI": f"{sub.b_lo:g} - {sub.b_hi:g}",
+                "I_LO - I_HI": f"{sub.i_lo} - {sub.i_hi}",
+                "Sub-Index": sub.sub_index,
+                "Category": sub.category,
+                "Color": sub.color,
+                "Dominant": "Yes" if p == result.dominant_pollutant else "",
+            }
+            for p, sub in result.sub_indices.items()
+        ]
+        df_res = pd.DataFrame(rows)
+
         bar_chart = (
             alt.Chart(df_res)
             .mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5)
@@ -369,7 +449,7 @@ def render_calculator_tab() -> None:
                 color=alt.Color("Color:N", scale=None, legend=None),
                 tooltip=["Pollutant", "Concentration", "Unit", "Sub-Index", "Category"],
             )
-            .properties(height=260, title="Sub-Index Breakdown")
+            .properties(height=250, title="Sub-Index Breakdown")
         )
         rule = (
             alt.Chart(pd.DataFrame({"aqi": [result.overall_aqi]}))
@@ -378,20 +458,14 @@ def render_calculator_tab() -> None:
         )
         st.altair_chart(bar_chart + rule, use_container_width=True)
 
-    with c_table:
         st.dataframe(
             df_res.drop(columns=["Color"]),
             use_container_width=True,
             hide_index=True,
         )
-        csv_buf = df_res.drop(columns=["Color"]).to_csv(index=False).encode("utf-8")
-        st.download_button(
-            "Download Observation CSV",
-            data=csv_buf,
-            file_name=f"aerotrace_{station_name.replace(' ', '_').lower()}_{obs_date}.csv",
-            mime="text/csv",
-        )
 
+    # Full-width section below: Formula Trace, AI Report & Q&A, and Downloads with Citation
+    st.divider()
     with st.expander("Step-by-Step Mathematical Formula Trace"):
         st.latex(
             r"I_p = \left(\frac{I_{\text{HI}} - I_{\text{LO}}}{B_{\text{HI}} - B_{\text{LO}}}\right)\cdot(C_p - B_{\text{LO}}) + I_{\text{LO}}"
@@ -403,7 +477,43 @@ def render_calculator_tab() -> None:
                 f"$\\Rightarrow I_{{{p}}} = \\frac{{{sub.i_hi}-{sub.i_lo}}}{{{sub.b_hi:g}-{sub.b_lo:g}}}\\cdot({sub.concentration:g}-{sub.b_lo:g})+{sub.i_lo} = \\mathbf{{{sub.sub_index:.2f}}}$ ({sub.category})"
             )
 
-    render_ai_section(result, station_name, city_name)
+    ai_report = render_ai_section(result, station_name, city_name, case_type)
+
+    st.markdown("#### Export Readings & Report")
+    full_report_md = _build_markdown_report(
+        result=result,
+        df_res=df_res,
+        station_name=station_name,
+        city_name=city_name,
+        obs_date=obs_date,
+        case_type=case_type,
+        epa_data=epa_data,
+        ai_report=ai_report,
+    )
+    slug = f"{station_name.replace(' ', '_').lower()}_{obs_date}"
+
+    dl1, dl2 = st.columns(2)
+    with dl1:
+        st.download_button(
+            "Download Full Report (.md)",
+            data=full_report_md.encode("utf-8"),
+            file_name=f"aerotrace_report_{slug}.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
+    with dl2:
+        csv_rows = df_res.drop(columns=["Color"]).copy()
+        csv_rows.insert(0, "Case_Type", case_type)
+        csv_rows.insert(1, "Station", f"{station_name}, {city_name}")
+        csv_rows.insert(2, "Date", str(obs_date))
+        csv_rows["Source_Citation"] = f"Generated from AeroTrace at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+        st.download_button(
+            "Download Readings (.csv)",
+            data=csv_rows.to_csv(index=False).encode("utf-8"),
+            file_name=f"aerotrace_readings_{slug}.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
 
 
 def _match_pollutant_col(col_name: str) -> Optional[str]:

@@ -19,11 +19,13 @@ SATISFACTORY_LIMITS = {sym: spec.breakpoints[1][1] for sym, spec in POLLUTANTS.i
 
 def build_grounded_context(
     result: AQIResult,
-    station_name: str = "Custom Station",
-    city_name: str = "Unknown",
+    station_name: str = "Station 01",
+    city_name: str = "Pune",
+    case_type: str = "Observed Station Data",
 ) -> str:
     """Serialize deterministic CPCB NAQI results into a grounded prompt context."""
     lines = [
+        f"Case Type: {case_type}",
         f"Station: {station_name} ({city_name})",
         f"Overall CPCB NAQI: {result.overall_aqi:.2f} (Rounded: {result.rounded_aqi})",
         f"Category: {result.category}",
@@ -105,19 +107,26 @@ def generate_diagnostic_report(
     result: AQIResult,
     station_name: str,
     city_name: str,
+    case_type: str = "Observed Station Data",
     model: str = DEFAULT_MODEL,
 ) -> str:
     """Generate a structured diagnostic report grounded in computed AQI results."""
-    context = build_grounded_context(result, station_name, city_name)
-    prompt = f"""You are an Environmental Science & Chemical Engineering teaching assistant.
-Analyze ONLY the verified CPCB NAQI measurements below. Do not recalculate or alter the AQI numbers.
+    context = build_grounded_context(result, station_name, city_name, case_type)
+    prompt = f"""You are an Environmental Science and Chemical Engineering specialist.
+Write a concise, formal diagnostic report based ONLY on the verified CPCB NAQI data below.
+Do not recalculate or alter any numerical values. Use clear, precise technical wording and plain bullet points.
 
 {context}
 
-Provide a clear, structured response with these 3 sections:
-1. **Expected vs. Observed Readings**: Identify which pollutants exceed CPCB Good/Satisfactory thresholds and by how much.
-2. **What Is Wrong & Likely Sources**: Explain the primary chemical/urban/industrial emission sources behind the elevated pollutants (especially the dominant pollutant).
-3. **Control & Mitigation Solutions**: Give practical short-term actions (CPCB GRAP/NCAP measures) and engineering controls (e.g., dust suppression, catalytic converters, scrubbers, electrostatic precipitators where relevant).
+Structure the report with these exact headings:
+### 1. Expected vs. Observed Concentrations
+Compare each reported pollutant against CPCB Good and Satisfactory limits, noting which pollutants exceed safe thresholds and by what margin.
+
+### 2. Primary Cause & Emission Sources
+Explain why the dominant pollutant ({result.dominant_pollutant}) drives the overall index and identify its likely urban, vehicular, construction, or industrial sources.
+
+### 3. Recommended Control & Mitigation Measures
+Provide practical short-term interventions (CPCB GRAP / NCAP actions) and relevant engineering controls (e.g., dust suppression, exhaust after-treatment, wet scrubbers, electrostatic precipitators).
 """
     return call_gemini(api_key=api_key, prompt=prompt, model=model)
 
@@ -128,6 +137,7 @@ def answer_station_question(
     result: Optional[AQIResult],
     station_name: str,
     city_name: str,
+    case_type: str = "Observed Station Data",
     model: str = DEFAULT_MODEL,
 ) -> str:
     """Answer a user/student Q&A query grounded in the current CPCB NAQI state."""
@@ -135,17 +145,17 @@ def answer_station_question(
         raise ValueError("Please enter a question.")
 
     context = (
-        build_grounded_context(result, station_name, city_name)
+        build_grounded_context(result, station_name, city_name, case_type)
         if (result is not None and result.valid)
         else "No valid station calculation is currently loaded; answer using CPCB NAQI theory."
     )
-    prompt = f"""You are an Environmental Science & Sustainability (ESS) lab tutor for Chemical Engineering students.
-Use the current verified CPCB NAQI context below to answer the student's question accurately and concisely.
+    prompt = f"""You are an Environmental Science & Sustainability (ESS) engineering tutor.
+Answer the question clearly and concisely using the verified CPCB NAQI context below.
 Do not invent or alter any AQI numbers.
 
 Context:
 {context}
 
-Student Question: {question.strip()}
+Question: {question.strip()}
 """
     return call_gemini(api_key=api_key, prompt=prompt, model=model)
