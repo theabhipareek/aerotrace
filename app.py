@@ -185,29 +185,22 @@ MITIGATION_SUGGESTIONS: Dict[str, str] = {
 
 def _scale_bar_html(aqi_value: float) -> str:
     pct = max(0.0, min(100.0, (aqi_value / 500.0) * 100.0))
-    return f"""
-    <div class="at-scale-wrap">
-        <div class="at-scale-bar">
-            <div style="width:10%; background:#00B050;"></div>
-            <div style="width:10%; background:#92D050;"></div>
-            <div style="width:20%; background:#E6B800;"></div>
-            <div style="width:20%; background:#FF9900;"></div>
-            <div style="width:20%; background:#FF0000;"></div>
-            <div style="width:20%; background:#C00000;"></div>
-        </div>
-        <div class="at-scale-marker">
-            <div class="at-scale-dot" style="left:{pct:.2f}%;"></div>
-        </div>
-        <div class="at-scale-labels">
-            <span>0 Good</span>
-            <span>100</span>
-            <span>200</span>
-            <span>300</span>
-            <span>400</span>
-            <span>500 Severe</span>
-        </div>
-    </div>
-    """
+    return (
+        '<div class="at-scale-wrap">'
+        '<div class="at-scale-bar">'
+        '<div style="width:10%; background:#00B050;"></div>'
+        '<div style="width:10%; background:#92D050;"></div>'
+        '<div style="width:20%; background:#E6B800;"></div>'
+        '<div style="width:20%; background:#FF9900;"></div>'
+        '<div style="width:20%; background:#FF0000;"></div>'
+        '<div style="width:20%; background:#C00000;"></div>'
+        '</div>'
+        f'<div class="at-scale-marker"><div class="at-scale-dot" style="left:{pct:.2f}%;"></div></div>'
+        '<div class="at-scale-labels">'
+        '<span>0 Good</span><span>100</span><span>200</span><span>300</span><span>400</span><span>500 Severe</span>'
+        '</div>'
+        '</div>'
+    )
 
 
 def _build_markdown_report(
@@ -390,24 +383,22 @@ def render_calculator_tab() -> None:
         assert result.health_advisory is not None
 
         badge_bg, badge_fg = CATEGORY_BADGE_STYLES.get(result.category, ("#f4f5f8", "#101828"))
-        st.markdown(
-            f"""
-            <div class="at-card">
-                <div class="at-eyebrow">Overall CPCB NAQI ({case_type})</div>
-                <div class="at-aqi-row">
-                    <div class="at-aqi-num">{result.overall_aqi:.2f} <span style="font-size:18px; color:#6a7282; font-weight:500;">(~{result.rounded_aqi})</span></div>
-                    <span class="at-badge" style="background:{badge_bg}; color:{badge_fg};">{result.category}</span>
-                </div>
-                {_scale_bar_html(result.overall_aqi)}
-                <div class="at-meta">
-                    <div>Dominant: <b>{result.dominant_pollutant}</b></div>
-                    <div>Station: <b>{station_name}, {city_name}</b></div>
-                    <div>Date: <b>{obs_date}</b></div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        card_html = (
+            '<div class="at-card">'
+            f'<div class="at-eyebrow">Overall CPCB NAQI ({case_type})</div>'
+            '<div class="at-aqi-row">'
+            f'<div class="at-aqi-num">{result.overall_aqi:.2f} <span style="font-size:18px; color:#6a7282; font-weight:500;">(~{result.rounded_aqi})</span></div>'
+            f'<span class="at-badge" style="background:{badge_bg}; color:{badge_fg};">{result.category}</span>'
+            '</div>'
+            f'{_scale_bar_html(result.overall_aqi)}'
+            '<div class="at-meta">'
+            f'<div>Dominant: <b>{result.dominant_pollutant}</b></div>'
+            f'<div>Station: <b>{station_name}, {city_name}</b></div>'
+            f'<div>Date: <b>{obs_date}</b></div>'
+            '</div>'
+            '</div>'
         )
+        st.markdown(card_html, unsafe_allow_html=True)
 
         epa_data = compute_us_epa_aqi(selected_concentrations) if compare_epa else None
         if epa_data and epa_data.get("valid"):
