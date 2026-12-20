@@ -132,6 +132,38 @@ class TestAQIEngine(unittest.TestCase):
         self.assertIsNone(grap_stage(460, "Pune"))
         self.assertIsNone(grap_stage(460, None))
 
+    def test_nan_is_treated_as_missing(self):
+        nan = float("nan")
+        # NaN PM10 is dropped: only 2 pollutants remain, so the index is invalid, not 500
+        res = compute_aqi({"PM2.5": 50, "PM10": nan, "NO2": 40})
+        self.assertFalse(res.valid)
+        self.assertIsNone(res.overall_aqi)
+        # With 3 real pollutants left, NaN changes nothing
+        with_nan = compute_aqi({"PM2.5": 50, "PM10": nan, "NO2": 40, "CO": 1.0})
+        without = compute_aqi({"PM2.5": 50, "NO2": 40, "CO": 1.0})
+        self.assertTrue(with_nan.valid)
+        self.assertEqual(with_nan.overall_aqi, without.overall_aqi)
+        self.assertNotIn("PM10", with_nan.sub_indices)
+
+    def test_infinite_concentration_is_invalid(self):
+        for bad in (float("inf"), float("-inf")):
+            res = compute_aqi({"PM2.5": bad, "NO2": 40, "CO": 1.0})
+            self.assertFalse(res.valid, bad)
+            self.assertIn("PM2.5", res.error)
+
+    def test_sub_index_rejects_non_finite(self):
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                compute_sub_index("PM2.5", bad)
+
+    def test_us_epa_skips_non_finite(self):
+        nan, inf = float("nan"), float("inf")
+        self.assertFalse(compute_us_epa_aqi({"PM2.5": nan})["valid"])
+        self.assertFalse(compute_us_epa_aqi({"PM2.5": inf})["valid"])
+        res = compute_us_epa_aqi({"PM2.5": nan, "PM10": 100})
+        self.assertTrue(res["valid"])
+        self.assertEqual(res["dominant_pollutant"], "PM10")
+
     def test_all_eight_pollutants(self):
         res = compute_aqi(
             {
