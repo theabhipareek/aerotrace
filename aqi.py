@@ -2,6 +2,8 @@
 # Severe upper bounds are from CPCB's calculator:
 # https://app.cpcbccr.com/ccr_docs/AQI-Calculator.xls
 
+import math
+
 BP = {
     'PM2.5': [(0, 30, 0, 50), (31, 60, 51, 100), (61, 90, 101, 200),
               (91, 120, 201, 300), (121, 250, 301, 400), (251, 380, 401, 500)],
@@ -64,7 +66,9 @@ for p in BP:
     if s:
         try:
             v = float(s)
-            if v < 0:
+            if not math.isfinite(v):
+                print("Invalid number, skipped", p)
+            elif v < 0:
                 print("Negative value, skipped", p)
             else:
                 values[p] = v
@@ -93,5 +97,5 @@ else:
     print("\n--- Sub-Index Visualization ---")
     for p, i in results.items():
         mark = ' (Dominant)' if p == dom else ''
-        print(f"{p:<6} | {'█' * int(i / 10):<30} {i:.2f}{mark}")
+        print(f"{p:<6} | {'#' * int(i / 10):<50} {i:.2f}{mark}")
 

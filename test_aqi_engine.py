@@ -109,6 +109,16 @@ class TestAQIEngine(unittest.TestCase):
                 value = cli["sub_index"](conc, bps)
                 self.assertAlmostEqual(value, res.sub_index, delta=0.0051)
 
+    def test_cli_skips_non_finite_input(self):
+        for bad in ("nan", "inf", "-inf"):
+            answers = iter(["50", "", bad, "", "1", ""])
+            out = io.StringIO()
+            path = str(Path(__file__).with_name("aqi.py"))
+            with mock.patch("builtins.input", lambda _: next(answers)), contextlib.redirect_stdout(out):
+                runpy.run_path(path)
+            self.assertIn("Invalid number, skipped NO2", out.getvalue(), bad)
+            self.assertNotIn("Severe", out.getvalue(), bad)
+
     def test_category_uses_rounded_index(self):
         self.assertEqual(get_category(100.4)[0], "Satisfactory")
         self.assertEqual(get_category(100.5)[0], "Moderate")
