@@ -92,12 +92,13 @@ class TestBatch(unittest.TestCase):
         self.assertIsNone(match_pollutant_col("Station"))
 
     def test_rows_and_warnings(self):
-        df = read_csv(b"Station,PM2.5,PM10,NO2\nA,110,280,95\nB,40,BDL,\n")
+        df = read_csv(b"Station,PM2.5,PM10,NO2,CO (ppm)\nA,110,280,95,1\nB,40,BDL,,1\n")
         out, warnings = process_batch(df)
         self.assertEqual(list(out["Valid_AQI"]), [True, False])
         self.assertEqual(str(out["Rounded_AQI"].dtype), "Int64")
         self.assertEqual(out["Rounded_AQI"][0], 266)
-        self.assertIn("Station", warnings[0])
+        self.assertEqual(len(warnings), 2)  # metadata such as Station is not warned about
+        self.assertIn("CO (ppm)", warnings[0])
         self.assertIn("1 non-numeric", warnings[1])
 
     def test_excel_encoding(self):

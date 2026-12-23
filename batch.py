@@ -81,9 +81,13 @@ def process_batch(df_in: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
     out["Rounded_AQI"] = out["Rounded_AQI"].astype("Int64")
 
     warnings = []
-    unused = [str(c) for c in df_in.columns if c not in matched.values()]
-    if unused:
-        warnings.append(f"Columns not used in the AQI: {', '.join(unused)}.")
+    # Station, Date and other metadata are expected; a skipped pollutant column is not
+    skipped = [
+        str(c) for c in df_in.columns
+        if c not in matched.values() and match_pollutant_col(re.sub(r"[(\[].*", "", str(c)))
+    ]
+    if skipped:
+        warnings.append(f"Not used because the unit differs from CPCB's: {', '.join(skipped)}.")
     if ignored:
         warnings.append(f"{ignored} non-numeric value(s) were treated as not measured.")
     return out, warnings
