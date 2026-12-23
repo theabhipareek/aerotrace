@@ -1,5 +1,8 @@
 # AeroTrace
 
+[![tests](https://github.com/theabhipareek/aerotrace/actions/workflows/tests.yml/badge.svg)](https://github.com/theabhipareek/aerotrace/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **AeroTrace** is an interactive computational platform for India's **Central Pollution Control Board National Air Quality Index (CPCB NAQI)**, built for Environmental Science & Sustainability (ESS) laboratory instruction, multi-station air quality analysis, and grounded AI-assisted diagnostics.
 
 ## Features
@@ -29,6 +32,8 @@ aerotrace/
 ├── test_aqi_engine.py    # Unit tests (including the lab manual's Anand Vihar example)
 ├── test_app.py           # App, batch, PDF and assistant tests
 ├── requirements.txt      # Python dependencies for Streamlit Cloud
+├── analysis/
+│   └── compare_calculators.py  # Manual script vs CPCB formula vs AeroTrace
 ├── docs/
 │   └── METHODOLOGY.md    # CPCB NAQI mathematical model & architecture notes
 └── README.md
@@ -52,6 +57,11 @@ python aqi.py
 python -m unittest -v test_aqi_engine test_app
 ```
 
+### 4. Compare the Calculators
+```bash
+python analysis/compare_calculators.py
+```
+
 ## Deploy on Streamlit Community Cloud
 
 1. Push this repository to GitHub.
@@ -73,6 +83,14 @@ These inputs and results come from the MITAoE ESS lab manual.
 - **Overall AQI:** `265.86` (`~266`)
 - **Category:** `Poor`
 - **Dominant Pollutant:** `PM2.5`
+
+## Citation
+
+See [`CITATION.cff`](CITATION.cff), or use **Cite this repository** on GitHub.
+
+## License
+
+[MIT](LICENSE)
 
 ## References
 
