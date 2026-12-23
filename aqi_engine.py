@@ -10,10 +10,14 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from datetime import timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 
 Breakpoint = Tuple[float, float, int, int]
+
+# CPCB stations report in Indian Standard Time; a hosted server's clock is usually UTC
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
 
 @dataclass(frozen=True)
@@ -240,6 +244,8 @@ def compute_sub_index(pollutant: str, concentration: float) -> SubIndexResult:
     """Compute CPCB sub-index using piecewise linear interpolation."""
     if pollutant not in POLLUTANTS:
         raise ValueError(f"Unsupported pollutant: {pollutant}")
+    if not math.isfinite(concentration):
+        raise ValueError(f"Concentration for {pollutant} must be a finite number.")
     if concentration < 0:
         raise ValueError(f"Concentration for {pollutant} cannot be negative.")
 
@@ -288,11 +294,27 @@ def compute_sub_index(pollutant: str, concentration: float) -> SubIndexResult:
 
 
 def compute_aqi(concentrations: Dict[str, float]) -> AQIResult:
-    """Compute overall CPCB NAQI from a mapping of pollutant -> concentration."""
+    """Compute overall CPCB NAQI from a mapping of pollutant -> concentration.
+
+    None and NaN mean "not measured" and are skipped, so they count toward neither
+    the 3-pollutant minimum nor the index. An infinite or negative value is invalid.
+    """
     cleaned: Dict[str, float] = {}
     for p, val in concentrations.items():
-        if val is None:
+        if val is None or math.isnan(val):
             continue
+        if math.isinf(val):
+            return AQIResult(
+                valid=False,
+                error=f"Non-finite concentration for {p}: {val}",
+                sub_indices={},
+                overall_aqi=None,
+                rounded_aqi=None,
+                category=None,
+                color=None,
+                dominant_pollutant=None,
+                health_advisory=None,
+            )
         if val < 0:
             return AQIResult(
                 valid=False,
@@ -442,7 +464,7 @@ def compute_us_epa_aqi(concentrations: Dict[str, float]) -> Dict[str, object]:
     sub_scores: Dict[str, float] = {}
     excluded: List[str] = []
     for p, val in concentrations.items():
-        if val is None or val < 0:
+        if val is None or not math.isfinite(val) or val < 0:
             continue
         if p not in US_EPA_BREAKPOINTS:
             excluded.append(p)

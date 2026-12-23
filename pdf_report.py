@@ -16,12 +16,20 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from aqi_engine import AQIResult
+from aqi_engine import IST, AQIResult
+
+# The built-in PDF fonts cannot draw these, so spell them in plain characters
+_PDF_CHARS = str.maketrans({
+    **{chr(0x2080 + d): str(d) for d in range(10)},
+    "\u2264": "<=", "\u2265": ">=", "\u2192": "->", "\u21d2": "=>",
+    "\u2212": "-", "\u207b": "-", "\u20b9": "Rs ", "\u03bc": "\u00b5",
+})
 
 
 def _escape(text: str) -> str:
     return (
-        text.replace("&", "&amp;")
+        text.translate(_PDF_CHARS)
+        .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
     )
@@ -88,9 +96,11 @@ def build_pdf_report(
     story = []
     story.append(Paragraph("AeroTrace - CPCB NAQI Assessment Report", title_style))
 
-    if case_type == "Observed Station Data" and station_name and city_name:
-        time_str = f" {obs_time.strftime('%H:%M')}" if obs_time else ""
-        meta_line = f"Case: Observed Station Data | Station: {_escape(station_name)}, {_escape(city_name)} | Observed: {obs_date}{time_str}"
+    if case_type == "Observed Station Data":
+        time_str = f" {obs_time.strftime('%H:%M')} IST" if obs_time else ""
+        station = _escape(station_name or "Not specified")
+        city = _escape(city_name or "city not specified")
+        meta_line = f"Case: Observed Station Data | Station: {station}, {city} | Observed: {obs_date}{time_str}"
     else:
         meta_line = f"Case: Hypothetical Scenario | Date: {obs_date}"
     story.append(Paragraph(meta_line, muted_style))
@@ -187,8 +197,8 @@ def build_pdf_report(
             clean = raw_line.strip()
             if not clean:
                 continue
-            if clean.startswith("###"):
-                heading_txt = _escape(clean.lstrip("#").strip())
+            if clean.startswith("#"):
+                heading_txt = _escape(clean.lstrip("#").replace("**", "").strip())
                 story.append(Paragraph(f"<b>{heading_txt}</b>", body_style))
             else:
                 is_bullet = bool(re.match(r"^[-*]\s+", clean))
@@ -199,7 +209,7 @@ def build_pdf_report(
                 story.append(Paragraph(f"{prefix}{escaped}", body_style))
 
     story.append(Spacer(1, 8 * mm))
-    generated_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    generated_ts = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
     citation = f"Generated at {generated_ts} from AeroTrace (CPCB NAQI Simulator) | {meta_line}"
     story.append(Paragraph(citation, muted_style))
 

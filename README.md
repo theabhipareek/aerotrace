@@ -10,7 +10,7 @@
   - Joins the gaps between discrete CPCB table bands, so the index never falls as concentration rises, and caps readings above CPCB's *Severe* limit at `500.0`.
 - **Interactive Streamlit Web Studio (`app.py`)**
   - **Single Station Calculator**: Presets (*Anand Vihar, Delhi* benchmark; *Pune Station* sample; *Severe Pollution Episode*) and custom inputs, CPCB color-coded AQI card, health advisories, mitigation context (with the GRAP stage for Delhi-NCR only), optional US-EPA comparison, Altair sub-index chart, **step-by-step LaTeX formula trace**, and PDF and CSV export. Takes the 6 core pollutants; use Batch CSV for `NH3` and `Pb`.
-  - **Batch CSV Analysis**: Upload multi-station or time-series CSV files, validate each row against CPCB rules, view summary statistics and category distributions, and download annotated CSV results.
+  - **Batch CSV Analysis**: Upload multi-station or time-series CSV files, validate each row against CPCB rules, view summary statistics and category distributions, and download annotated CSV results. Headers may carry a unit, for example `CO (mg/m3)`; a column in another unit is left out and reported, not converted.
   - **AI Diagnostics & Q&A (BYOK Gemini)**: Optional **Gemini API Key** (`gemini_assistant.py`) in the Calculator tab that uses the deterministic CPCB calculations as grounded context to generate *Expected vs. Observed* comparisons, emission-source explanations, engineering control solutions (GRAP for Delhi-NCR only), and interactive Q&A.
   - **CPCB Reference & Theory**: Built-in 8-pollutant breakpoint matrix and health impact reference.
 - **Standalone Zero-Dependency CLI (`aqi.py`)**
@@ -24,7 +24,10 @@ aerotrace/
 ├── aqi_engine.py         # Modular 8-pollutant CPCB NAQI calculation engine
 ├── gemini_assistant.py   # Grounded Gemini BYOK diagnostic & Q&A helper
 ├── aqi.py                # Standalone pure-Python CLI calculator
+├── batch.py              # Batch CSV parsing and per-row calculation
+├── pdf_report.py         # PDF report builder
 ├── test_aqi_engine.py    # Unit tests (including the lab manual's Anand Vihar example)
+├── test_app.py           # App, batch, PDF and assistant tests
 ├── requirements.txt      # Python dependencies for Streamlit Cloud
 ├── docs/
 │   └── METHODOLOGY.md    # CPCB NAQI mathematical model & architecture notes
@@ -46,7 +49,7 @@ python aqi.py
 
 ### 3. Run Unit Tests
 ```bash
-python -m unittest -v test_aqi_engine.py
+python -m unittest -v test_aqi_engine test_app
 ```
 
 ## Deploy on Streamlit Community Cloud
@@ -54,7 +57,7 @@ python -m unittest -v test_aqi_engine.py
 1. Push this repository to GitHub.
 2. Open [share.streamlit.io](https://share.streamlit.io/) and select `theabhipareek/aerotrace`.
 3. Set **Main file path** to `app.py` and click **Deploy**.
-4. *(Optional)* Enter a Gemini API key in the Calculator tab's AI expander at runtime to enable AI Diagnostics & Q&A. Keys are held only in browser session state and are never saved.
+4. *(Optional)* Enter a Gemini API key in the Calculator tab's AI expander at runtime to enable AI Diagnostics & Q&A. Keys are sent to the app server, held in session memory only and never saved.
 
 ## Worked Example (Anand Vihar, Delhi)
 

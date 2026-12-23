@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import io
-from datetime import date, datetime, time
+import html
+import re
+from datetime import datetime, time
 from typing import Dict, Optional
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-from aqi_engine import AQIResult, CATEGORIES, POLLUTANTS, compute_aqi, compute_us_epa_aqi, grap_stage
+from aqi_engine import IST, AQIResult, CATEGORIES, POLLUTANTS, compute_aqi, compute_us_epa_aqi, grap_stage
+from batch import process_batch, read_csv
 from gemini_assistant import answer_station_question, generate_diagnostic_report
 from pdf_report import build_pdf_report
 
@@ -248,7 +250,7 @@ def render_ai_section(
             "Gemini API Key",
             type="password",
             key="gemini_key",
-            help="Held only in your current browser session memory. Never saved to disk.",
+            help="Sent to the app server and held in session memory only. Never saved to disk.",
         )
 
         # Drop AI text written for earlier inputs, so it cannot reach this station's PDF
@@ -331,6 +333,7 @@ def render_calculator_tab() -> None:
     station_name: Optional[str] = None
     city_name: Optional[str] = None
     obs_time: Optional[time] = None
+    now = datetime.now(IST)
     if case_type == "Observed Station Data":
         m1, m2, m3, m4 = st.columns([0.30, 0.28, 0.22, 0.20])
         with m1:
@@ -344,14 +347,16 @@ def render_calculator_tab() -> None:
                 value="Delhi" if "Delhi" in preset_name else "Pune",
             )
         with m3:
-            obs_date = st.date_input("Observation Date", value=date.today())
+            # Seed once: a default that follows the clock would reset the user's choice
+            st.session_state.setdefault("obs_date", now.date())
+            st.session_state["obs_date"] = st.session_state["obs_date"]
+            obs_date = st.date_input("Observation Date", key="obs_date")
         with m4:
-            obs_time = st.time_input(
-                "Observation Time",
-                value=datetime.now().time().replace(second=0, microsecond=0),
-            )
+            st.session_state.setdefault("obs_time", now.time().replace(second=0, microsecond=0))
+            st.session_state["obs_time"] = st.session_state["obs_time"]
+            obs_time = st.time_input("Observation Time (IST)", key="obs_time")
     else:
-        obs_date = date.today()
+        obs_date = now.date()
 
     preset_vals = PRESETS[preset_name]
     st.caption("Enter at least **3 pollutants**, including **PM2.5** or **PM10**. Clear a field to skip.")
@@ -362,14 +367,16 @@ def render_calculator_tab() -> None:
     for idx, symbol in enumerate(CORE_POLLUTANTS):
         spec = POLLUTANTS[symbol]
         default_val = float(preset_vals[symbol]) if symbol in preset_vals else None
+        key = f"inp_{preset_name}_{symbol}"
+        st.session_state.setdefault(key, default_val)
         with cols[idx % 3]:
             val = st.number_input(
                 f"{spec.symbol} ({spec.unit}, {spec.averaging_period})",
                 min_value=0.0,
                 step=1.0 if spec.unit == "ug/m3" else 0.1,
-                value=default_val,
+                value=None,
                 placeholder="Skip",
-                key=f"inp_{preset_name}_{symbol}",
+                key=key,
             )
             if val is not None:
                 selected_concentrations[symbol] = float(val)
@@ -409,9 +416,11 @@ def render_calculator_tab() -> None:
     with out_left:
         badge_bg, badge_fg = CATEGORY_BADGE_STYLES.get(result.category, ("#f4f5f8", "#101828"))
         time_part = f" {obs_time.strftime('%H:%M')}" if obs_time else ""
+        station_label = html.escape(station_name or "Not specified")
+        city_label = html.escape(city_name or "city not specified")
         location_meta = (
-            f"<div>Station: <b>{station_name}, {city_name}</b></div><div>Observed: <b>{obs_date}{time_part}</b></div>"
-            if (case_type == "Observed Station Data" and station_name and city_name)
+            f"<div>Station: <b>{station_label}, {city_label}</b></div><div>Observed: <b>{obs_date}{time_part} IST</b></div>"
+            if case_type == "Observed Station Data"
             else f"<div>Scenario: <b>Hypothetical</b></div><div>Date: <b>{obs_date}</b></div>"
         )
         card_html = (
@@ -455,8 +464,9 @@ def render_calculator_tab() -> None:
     with out_right:
         if epa_data and epa_data.get("valid"):
             e1, e2, e3 = st.columns(3)
-            e1.metric("CPCB NAQI", f"{result.rounded_aqi}", result.category)
-            e2.metric("US-EPA AQI", f"{epa_data['rounded_aqi']}", str(epa_data["category"]))
+            # The category is a label, not a change, so no arrow or good/bad colour
+            e1.metric("CPCB NAQI", f"{result.rounded_aqi}", result.category, delta_color="off", delta_arrow="off")
+            e2.metric("US-EPA AQI", f"{epa_data['rounded_aqi']}", str(epa_data["category"]), delta_color="off", delta_arrow="off")
             e3.metric("US-EPA Dominant", str(epa_data["dominant_pollutant"]))
             epa_note = "US-EPA uses 2024 PM2.5 breakpoints; CO and O3 are converted at 25 C, 1 atm."
             if epa_data["excluded"]:
@@ -480,6 +490,12 @@ def render_calculator_tab() -> None:
             r"I_p = \left(\frac{I_{\text{HI}} - I_{\text{LO}}}{B_{\text{HI}} - B_{\text{LO}}}\right)\cdot(C_p - B_{\text{LO}}) + I_{\text{LO}}"
         )
         for p, sub in result.sub_indices.items():
+            if sub.concentration > sub.b_hi:
+                st.markdown(
+                    f"- **{p}** ($C_p = {sub.concentration:g}\\,\\text{{{sub.unit}}}$): "
+                    f"above the Severe upper bound of {sub.b_hi:g}, so $I_p$ is capped at **500.00** ({sub.category})"
+                )
+                continue
             st.markdown(
                 f"- **{p}** ($C_p = {sub.concentration:g}\\,\\text{{{sub.unit}}}$): "
                 f"$B_{{LO}}={sub.b_lo:g},\\ B_{{HI}}={sub.b_hi:g},\\ I_{{LO}}={sub.i_lo},\\ I_{{HI}}={sub.i_hi}$ "
@@ -500,11 +516,11 @@ def render_calculator_tab() -> None:
         epa_data=epa_data,
         ai_report=ai_report,
     )
-    slug = (
-        f"{station_name.replace(' ', '_').lower()}_{obs_date}"
-        if (case_type == "Observed Station Data" and station_name)
-        else f"hypothetical_{obs_date}"
-    )
+    if case_type == "Observed Station Data":
+        station_slug = re.sub(r"\W+", "_", station_name or "").strip("_").lower()
+        slug = f"{station_slug or 'station'}_{obs_date}"
+    else:
+        slug = f"hypothetical_{obs_date}"
 
     dl1, dl2 = st.columns(2, gap="medium")
     with dl1:
@@ -518,12 +534,12 @@ def render_calculator_tab() -> None:
     with dl2:
         csv_rows = df_res.drop(columns=["Color"]).copy()
         csv_rows.insert(0, "Case_Type", case_type)
-        if case_type == "Observed Station Data" and station_name and city_name:
-            csv_rows.insert(1, "Station", f"{station_name}, {city_name}")
+        if case_type == "Observed Station Data":
+            csv_rows.insert(1, "Station", ", ".join(n for n in (station_name, city_name) if n))
         csv_rows["Date"] = str(obs_date)
         if obs_time:
-            csv_rows["Time"] = obs_time.strftime("%H:%M")
-        csv_rows["Source_Citation"] = f"Generated from AeroTrace at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            csv_rows["Time"] = obs_time.strftime("%H:%M IST")
+        csv_rows["Source_Citation"] = f"Generated from AeroTrace at {datetime.now(IST).strftime('%Y-%m-%d %H:%M:%S IST')}"
         st.download_button(
             "Download Readings (CSV)",
             data=csv_rows.to_csv(index=False).encode("utf-8"),
@@ -531,21 +547,6 @@ def render_calculator_tab() -> None:
             mime="text/csv",
             width="stretch",
         )
-
-
-def _match_pollutant_col(col_name: str) -> Optional[str]:
-    norm = col_name.strip().upper().replace(".", "").replace("_", "")
-    mapping = {
-        "PM25": "PM2.5",
-        "PM10": "PM10",
-        "NO2": "NO2",
-        "SO2": "SO2",
-        "CO": "CO",
-        "O3": "O3",
-        "NH3": "NH3",
-        "PB": "Pb",
-    }
-    return mapping.get(norm)
 
 
 def render_batch_tab() -> None:
@@ -572,31 +573,14 @@ def render_batch_tab() -> None:
     if uploaded is None:
         return
 
-    df_in = pd.read_csv(io.BytesIO(uploaded.getvalue()))
-    col_map = {col: _match_pollutant_col(col) for col in df_in.columns}
-    matched = {col: p for col, p in col_map.items() if p is not None}
-
-    if not matched:
-        st.error("No recognized pollutant columns found. Expected names like PM2.5, PM10, NO2, SO2, CO, O3.")
+    try:
+        df_out, warnings = process_batch(read_csv(uploaded.getvalue()))
+    except ValueError as exc:
+        st.error(str(exc))
         return
+    for message in warnings:
+        st.warning(message)
 
-    out_records = []
-    for _, row in df_in.iterrows():
-        conc: Dict[str, float] = {}
-        for orig_col, p in matched.items():
-            val = pd.to_numeric(row[orig_col], errors="coerce")
-            if pd.notna(val):
-                conc[p] = float(val)
-        res = compute_aqi(conc)
-        record = row.to_dict()
-        record["Valid_AQI"] = res.valid
-        record["Overall_AQI"] = res.overall_aqi
-        record["Rounded_AQI"] = res.rounded_aqi
-        record["Category"] = res.category if res.valid else f"Invalid: {res.error}"
-        record["Dominant_Pollutant"] = res.dominant_pollutant
-        out_records.append(record)
-
-    df_out = pd.DataFrame(out_records)
     valid_df = df_out[df_out["Valid_AQI"]]
 
     c1, c2, c3, c4 = st.columns(4)
@@ -625,7 +609,19 @@ def render_batch_tab() -> None:
         chart = (
             alt.Chart(cat_counts)
             .mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5)
-            .encode(x="Category:N", y="Count:Q", color="Category:N", tooltip=["Category", "Count"])
+            .encode(
+                x=alt.X("Category:N", sort=[name for _, name, _, _ in CATEGORIES]),
+                y="Count:Q",
+                color=alt.Color(
+                    "Category:N",
+                    scale=alt.Scale(
+                        domain=[name for _, name, _, _ in CATEGORIES],
+                        range=[color for _, _, color, _ in CATEGORIES],
+                    ),
+                    legend=None,
+                ),
+                tooltip=["Category", "Count"],
+            )
             .properties(height=240, title="AQI Category Distribution")
         )
         st.altair_chart(chart, width="stretch")
