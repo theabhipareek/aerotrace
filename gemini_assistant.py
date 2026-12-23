@@ -25,9 +25,9 @@ def build_grounded_context(
 ) -> str:
     """Serialize deterministic CPCB NAQI results into a grounded prompt context."""
     header_line = (
-        f"Station: {station_name} ({city_name})"
-        if (case_type == "Observed Station Data" and station_name and city_name)
-        else "Case Type: Hypothetical Scenario"
+        f"Station: {station_name or 'not specified'} ({city_name or 'city not specified'})"
+        if case_type == "Observed Station Data"
+        else "Scenario: hypothetical, not a measured station"
     )
     stage = grap_stage(result.rounded_aqi or 0, city_name)
     grap_line = (
@@ -73,7 +73,8 @@ def call_gemini(
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": 0.3,
-            "maxOutputTokens": 1000,
+            # Thinking tokens count against this limit, so leave room for them
+            "maxOutputTokens": 4096,
             "thinkingConfig": {"thinkingLevel": "low"},
         },
     }
@@ -109,8 +110,13 @@ def call_gemini(
         raise RuntimeError("Gemini returned no candidates. Check API key or safety filters.")
     parts = candidates[0].get("content", {}).get("parts", [])
     text = "".join(part.get("text", "") for part in parts).strip()
+    truncated = candidates[0].get("finishReason") == "MAX_TOKENS"
     if not text:
+        if truncated:
+            raise RuntimeError("Gemini hit its output limit before writing a response. Please try again.")
         raise RuntimeError("Gemini returned an empty response.")
+    if truncated:
+        text += "\n\n**Note: this response was cut off at the output length limit.**"
     return text
 
 

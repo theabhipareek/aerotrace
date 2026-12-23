@@ -10,10 +10,14 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from datetime import timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 
 Breakpoint = Tuple[float, float, int, int]
+
+# CPCB stations report in Indian Standard Time; a hosted server's clock is usually UTC
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
 
 @dataclass(frozen=True)
