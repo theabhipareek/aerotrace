@@ -29,11 +29,11 @@ aerotrace/
 ├── aqi.py                # Standalone pure-Python CLI calculator
 ├── batch.py              # Batch CSV parsing and per-row calculation
 ├── pdf_report.py         # PDF report builder
-├── test_aqi_engine.py    # Unit tests (including the lab manual's Anand Vihar example)
+├── test_aqi_engine.py    # Unit tests (including the Anand Vihar sample data)
 ├── test_app.py           # App, batch, PDF and assistant tests
 ├── requirements.txt      # Python dependencies for Streamlit Cloud
 ├── analysis/
-│   └── compare_calculators.py  # Manual script vs CPCB formula vs AeroTrace
+│   └── compare_calculators.py  # Starter script vs CPCB formula vs AeroTrace
 ├── docs/
 │   └── METHODOLOGY.md    # CPCB NAQI mathematical model & architecture notes
 └── README.md
@@ -71,7 +71,7 @@ python analysis/compare_calculators.py
 
 ## Worked Example (Anand Vihar, Delhi)
 
-These inputs and results come from the MITAoE ESS lab manual.
+These are sample inputs.
 
 | Pollutant | Observed Conc. | Unit | Computed Sub-Index | Category |
 | :--- | :---: | :---: | :---: | :--- |

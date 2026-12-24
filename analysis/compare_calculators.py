@@ -1,6 +1,6 @@
 """Compare three NAQI calculators over each pollutant's full concentration range.
 
-1. The script in the MITAoE ESS laboratory manual (PM2.5, PM10, NO2 and CO only).
+1. A course starter script (PM2.5, PM10, NO2 and CO only).
 2. The formula in CPCB's AQI-Calculator.xls, reimplemented here (the spreadsheet is not run).
 3. AeroTrace (aqi_engine).
 
@@ -20,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from aqi_engine import POLLUTANTS, compute_sub_index, get_category, round_index  # noqa: E402
 
-# Breakpoint tables exactly as printed in the laboratory manual's appendix
-MANUAL = {
+# Breakpoint tables exactly as used by the starter script
+STARTER = {
     "PM2.5": [(0, 30, 0, 50), (30, 60, 51, 100), (60, 90, 101, 200), (90, 120, 201, 300),
               (120, 250, 301, 400), (250, 500, 401, 500)],
     "PM10": [(0, 50, 0, 50), (50, 100, 51, 100), (100, 250, 101, 200), (250, 350, 201, 300),
@@ -33,8 +33,8 @@ MANUAL = {
 }
 
 
-def manual_index(pollutant: str, c: float) -> float:
-    for lo, hi, i_lo, i_hi in MANUAL[pollutant]:
+def starter_index(pollutant: str, c: float) -> float:
+    for lo, hi, i_lo, i_hi in STARTER[pollutant]:
         if lo <= c <= hi:
             return (i_hi - i_lo) / (hi - lo) * (c - lo) + i_lo
     return 500.0
@@ -125,7 +125,7 @@ def figures(folder: Path) -> None:
     import matplotlib.pyplot as plt
 
     folder.mkdir(parents=True, exist_ok=True)
-    series = [("Manual script", manual_index, "--"), ("CPCB spreadsheet formula", spreadsheet_index, ":"),
+    series = [("Starter script", starter_index, "--"), ("CPCB spreadsheet formula", spreadsheet_index, ":"),
               ("AeroTrace", engine_index, "-")]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
     for ax, (lo, hi), title in zip(axes, [(59.5, 62.0), (240, 400)],
@@ -146,7 +146,7 @@ def main() -> None:
     args = parser.parse_args()
 
     table("CPCB spreadsheet formula vs AeroTrace", POLLUTANTS, spreadsheet_index)
-    table("Laboratory manual script vs AeroTrace", MANUAL, manual_index)
+    table("Starter script vs AeroTrace", STARTER, starter_index)
     print("\nSteps where the index falls as concentration rises:")
     for p in POLLUTANTS:
         print(f"  {p}: spreadsheet {falls(p, spreadsheet_index)}, AeroTrace {falls(p, engine_index)}")
