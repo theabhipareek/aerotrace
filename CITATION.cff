@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use AeroTrace in teaching or research, please cite it using these details."
+title: "AeroTrace: a CPCB National Air Quality Index laboratory tool"
+type: software
+authors:
+  - family-names: Pareek
+    given-names: Abhi
+repository-code: "https://github.com/theabhipareek/aerotrace"
+license: MIT
+keywords:
+  - air quality index
+  - CPCB NAQI
+  - environmental science education
+  - computational thinking

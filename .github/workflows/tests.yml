@@ -1,0 +1,29 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.11"
+            streamlit: "streamlit==1.52.0"
+          - python: "3.14"
+            streamlit: "streamlit"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements.txt "${{ matrix.streamlit }}"
+      - run: python -m unittest -v test_aqi_engine test_app
+      - run: python analysis/compare_calculators.py

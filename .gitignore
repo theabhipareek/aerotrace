@@ -10,7 +10,7 @@ env/
 .env
 .streamlit/secrets.toml
 
-# Local lab manual PDF and draft journal manuscript
+# Local reference PDF and draft journal manuscript
 *.pdf
 JOURNAL_PAPER.md
 
